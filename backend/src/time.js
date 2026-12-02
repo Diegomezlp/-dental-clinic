@@ -33,4 +33,4 @@ function localTime(date) {
   return `${pad(l.getUTCHours())}:${pad(l.getUTCMinutes())}`;
 }
 
-module.exports = { startOfDay, startOfMonth, dayRange, localTime, HOUR };
+module.exports = { startOfDay, startOfMonth, dayRange, localTime, HOUR, OFFSET };

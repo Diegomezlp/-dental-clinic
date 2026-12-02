@@ -3,6 +3,7 @@ const router = express.Router();
 const prisma = require('../prisma');
 const auth = require('../middleware/auth');
 const { startOfDay, HOUR } = require('../time');
+const { counts } = require('../services/followups');
 
 // GET /api/dashboard/stats
 router.get('/stats', auth, async (req, res) => {
@@ -10,17 +11,24 @@ router.get('/stats', auth, async (req, res) => {
     const today = startOfDay();
     const tomorrow = new Date(today.getTime() + 24 * HOUR);
 
-    const [todayAppointments, totalPatients, completedToday] = await Promise.all([
+    const [todayAppointments, totalPatients, completedToday, followUps] = await Promise.all([
       prisma.appointment.count({
         where: { date: { gte: today, lt: tomorrow }, status: { not: 'CANCELLED' } }
       }),
       prisma.patient.count(),
       prisma.appointment.count({
         where: { date: { gte: today, lt: tomorrow }, status: 'COMPLETED' }
-      })
+      }),
+      counts()
     ]);
 
-    res.json({ todayAppointments, totalPatients, completedToday });
+    res.json({
+      todayAppointments,
+      totalPatients,
+      completedToday,
+      followUpsOverdue: followUps.overdue,
+      followUpsUpcoming: followUps.upcoming
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

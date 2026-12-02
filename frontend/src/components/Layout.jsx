@@ -8,6 +8,7 @@ const MENU = [
   { to: '/',             label: '📊 Dashboard',     roles: ALL, end: true },
   { to: '/patients',     label: '👥 Pacientes',     roles: ALL },
   { to: '/appointments', label: '📅 Citas',         roles: ALL },
+  { to: '/followups',    label: '🔔 Seguimientos',  roles: ALL },
   { to: '/odontogram',   label: '🦷 Odontograma',   roles: ['ADMIN', 'DENTIST', 'ASSISTANT'] },
   { to: '/treatments',   label: '💊 Tratamientos',  roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'] },
   { to: '/quotes',       label: '🧾 Presupuestos',  roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'] },

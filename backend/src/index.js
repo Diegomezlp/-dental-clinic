@@ -6,6 +6,8 @@ require('dotenv').config();
 const auth = require('./middleware/auth');
 const audit = require('./middleware/audit');
 const { apiLimiter } = require('./middleware/rateLimit');
+const crypto = require('crypto');
+const followUpJob = require('./jobs/followups');
 
 // Sin esta clave los logins fallan. Mejor avisar al arrancar.
 if (!process.env.JWT_SECRET) {
@@ -48,6 +50,22 @@ app.use('/api/quotes', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST']), 
 app.use('/api/finance', auth, auth.access(['ADMIN', 'RECEPTIONIST']), require('./routes/finance'));
 app.use('/api/inventory', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/inventory'));
 app.use('/api/users', auth, auth.access(['ADMIN']), require('./routes/users'));
+app.use('/api/followups', auth, auth.access(ALL, ['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/followups'));
+
+// Para un servicio externo que "despierte" la revision diaria (opcional).
+// Necesita la variable CRON_SECRET en Render y el encabezado x-cron-secret.
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
+app.post('/api/jobs/followups', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || !crypto.timingSafeEqual(sha(req.headers['x-cron-secret'] || ''), sha(secret))) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+  try {
+    res.json(await followUpJob.runNow('externa'));
+  } catch (err) {
+    res.status(500).json({ error: 'La revisión falló' });
+  }
+});
 
 // Health check para Render
 app.get('/health', (req, res) => {
@@ -74,4 +92,5 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`Servidor corriendo en puerto ${PORT}`);
+  followUpJob.start();
 });

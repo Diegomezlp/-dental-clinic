@@ -18,6 +18,7 @@ model User {
   updatedAt DateTime @updatedAt
 
   appointments Appointment[]
+  followUps    FollowUp[]
 }
 
 model AuditLog {
@@ -56,6 +57,7 @@ model Patient {
   toothRecords ToothRecord[]
   quotes       Quote[]
   payments     Payment[]
+  followUps    FollowUp[]
 }
 
 enum PaymentMethod {
@@ -135,7 +137,12 @@ model Treatment {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
 
-  items QuoteItem[]
+  // Seguimiento: cada cuanto debe volver el paciente (vacio = no hay seguimiento)
+  followUpValue Int?
+  followUpUnit  FollowUpUnit?
+
+  items     QuoteItem[]
+  followUps FollowUp[]
 }
 
 enum QuoteStatus {
@@ -168,6 +175,7 @@ model QuoteItem {
 
   quote     Quote     @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   treatment Treatment @relation(fields: [treatmentId], references: [id])
+  followUp  FollowUp?
 }
 
 enum ToothCondition {
@@ -213,4 +221,82 @@ enum AppointmentStatus {
   CONFIRMED
   COMPLETED
   CANCELLED
+}
+
+// ---------- Seguimientos y alertas ----------
+
+enum FollowUpUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+enum FollowUpStatus {
+  PENDING
+  ATTENDED
+  CANCELLED
+}
+
+// Un seguimiento por cada linea de presupuesto realizada (quoteItemId unico: no se duplica)
+model FollowUp {
+  id              Int            @id @default(autoincrement())
+  patientId       Int
+  treatmentId     Int
+  quoteItemId     Int            @unique
+  dentistId       Int?
+  performedAt     DateTime
+  dueDate         DateTime
+  originalDueDate DateTime
+  status          FollowUpStatus @default(PENDING)
+  notes           String?
+  attendedAt      DateTime?
+  attendedById    Int?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  patient   Patient    @relation(fields: [patientId], references: [id])
+  treatment Treatment  @relation(fields: [treatmentId], references: [id])
+  quoteItem QuoteItem  @relation(fields: [quoteItemId], references: [id], onDelete: Cascade)
+  dentist   User?      @relation(fields: [dentistId], references: [id])
+  alerts    FollowUpAlert[]
+
+  @@index([status, dueDate])
+}
+
+enum AlertKind {
+  BEFORE_7
+  BEFORE_1
+  DUE
+}
+
+enum AlertChannel {
+  APP
+  EMAIL
+  WHATSAPP
+}
+
+enum AlertStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+// Historial de avisos. La clave unica evita avisos repetidos para el mismo seguimiento y fecha.
+model FollowUpAlert {
+  id          Int          @id @default(autoincrement())
+  followUpId  Int
+  kind        AlertKind
+  channel     AlertChannel
+  forDueDate  DateTime
+  status      AlertStatus  @default(QUEUED)
+  error       String?
+  sentAt      DateTime?
+  createdAt   DateTime     @default(now())
+
+  followUp FollowUp @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+
+  @@unique([followUpId, kind, channel, forDueDate])
+  @@index([status])
 }

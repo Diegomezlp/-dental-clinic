@@ -33,10 +33,11 @@ export default function Dashboard() {
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">Panel principal</h2>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
         <StatCard icon="📅" label="Citas hoy" value={stats?.todayAppointments ?? '—'} color="border-dental-500" />
         <StatCard icon="✅" label="Atendidos hoy" value={stats?.completedToday ?? '—'} color="border-green-500" />
         <StatCard icon="👥" label="Total pacientes" value={stats?.totalPatients ?? '—'} color="border-purple-500" />
+        <StatCard icon="🔔" label="Seguimientos vencidos" value={stats?.followUpsOverdue ?? '—'} color="border-red-500" />
       </div>
 
       <div className="bg-white rounded-xl shadow p-6">

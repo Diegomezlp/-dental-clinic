@@ -1,8 +1,8 @@
 const express = require('express');
 const router = express.Router();
-const { PrismaClient } = require('@prisma/client');
+const prisma = require('../prisma');
 const auth = require('../middleware/auth');
-const prisma = new PrismaClient();
+const { syncForItem } = require('../services/followups');
 
 const include = {
   patient: true,
@@ -65,11 +65,18 @@ router.post('/', auth, async (req, res) => {
 // PUT /api/quotes/items/:itemId/done  { done }
 router.put('/items/:itemId/done', auth, async (req, res) => {
   try {
-    const item = await prisma.quoteItem.update({
-      where: { id: parseInt(req.params.itemId) },
-      data: { done: Boolean(req.body.done) }
-    });
-    res.json(item);
+    const id = parseInt(req.params.itemId);
+    const done = Boolean(req.body.done);
+    const item = await prisma.quoteItem.update({ where: { id }, data: { done } });
+
+    // Crea (o cancela) el seguimiento de este tratamiento. Si falla, el tratamiento queda marcado igual.
+    let followUp = null;
+    try {
+      followUp = await syncForItem(id, done, req.user);
+    } catch (e) {
+      console.error('No se pudo crear el seguimiento:', e.message);
+    }
+    res.json({ ...item, followUp });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
