@@ -1,29 +1,83 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
-import { localToday } from '../services/dates';
+import { localToday, toStr, fromStr, addDays, weekStart, monthBounds, addMonths } from '../services/dates';
 
 const today = localToday;
 const emptyForm = { patientId: '', dentistId: '', day: today(), time: '09:00', duration: 30, notes: '' };
 
+const STATUS = {
+  SCHEDULED: { text: 'Programada', cls: 'bg-blue-100 text-blue-700' },
+  CONFIRMED: { text: 'Confirmada', cls: 'bg-dental-100 text-dental-700' },
+  COMPLETED: { text: 'Completada', cls: 'bg-green-100 text-green-700' },
+  CANCELLED: { text: 'Cancelada', cls: 'bg-red-100 text-red-700' }
+};
+
+const DAY_NAMES = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const hhmm = (iso) => new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
+
+// Rango de dias que se pide al servidor segun la vista
+function rangeFor(view, date) {
+  if (view === 'day') return [date, date];
+  if (view === 'week') {
+    const s = weekStart(date);
+    return [s, addDays(s, 6)];
+  }
+  const [first] = monthBounds(date);
+  const s = weekStart(first);
+  return [s, addDays(s, 41)]; // 6 semanas
+}
+
 export default function Appointments() {
-  const [appointments, setAppointments] = useState([]);
+  const [view, setView] = useState('day');
   const [date, setDate] = useState(today());
+  const [appointments, setAppointments] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [patients, setPatients] = useState([]);
   const [dentists, setDentists] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
-  const load = () =>
-    api.get(`/appointments?date=${date}`).then(r => setAppointments(r.data)).catch(console.error);
+  const [from, to] = rangeFor(view, date);
 
-  useEffect(() => { load(); }, [date]);
+  const load = () =>
+    api.get(`/appointments?from=${from}&to=${to}`)
+      .then(r => setAppointments(r.data))
+      .catch(console.error);
+
+  useEffect(() => { load(); }, [view, date]);
 
   useEffect(() => {
     Promise.all([api.get('/patients'), api.get('/appointments/dentists')])
       .then(([p, d]) => { setPatients(p.data); setDentists(d.data); })
       .catch(console.error);
   }, []);
+
+  // Citas agrupadas por dia (hora de la computadora)
+  const byDay = {};
+  appointments.forEach(a => {
+    const k = toStr(new Date(a.date));
+    (byDay[k] = byDay[k] || []).push(a);
+  });
+
+  const move = (dir) => {
+    if (view === 'day') setDate(addDays(date, dir));
+    else if (view === 'week') setDate(addDays(date, 7 * dir));
+    else setDate(addMonths(date, dir));
+  };
+
+  const openDay = (d) => { setDate(d); setView('day'); };
+
+  const title = () => {
+    if (view === 'day') {
+      return fromStr(date).toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    if (view === 'week') {
+      const a = fromStr(from), b = fromStr(to);
+      return `${a.toLocaleDateString('es', { day: 'numeric', month: 'short' })} - ${b.toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    }
+    return fromStr(date).toLocaleDateString('es', { month: 'long', year: 'numeric' });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -56,26 +110,134 @@ export default function Appointments() {
     load();
   };
 
-  const statusLabel = {
-    SCHEDULED: { text: 'Programada', cls: 'bg-blue-100 text-blue-700' },
-    CONFIRMED: { text: 'Confirmada', cls: 'bg-dental-100 text-dental-700' },
-    COMPLETED: { text: 'Completada', cls: 'bg-green-100 text-green-700' },
-    CANCELLED: { text: 'Cancelada', cls: 'bg-red-100 text-red-700' }
+  const chipCls = (a) =>
+    a.status === 'CANCELLED' ? 'bg-gray-100 text-gray-400 line-through' : STATUS[a.status].cls;
+
+  const viewBtn = (v, label) => (
+    <button onClick={() => setView(v)}
+      className={`px-4 py-2 ${view === v ? 'bg-dental-600 text-white' : 'bg-white text-gray-600 hover:bg-dental-50'}`}>
+      {label}
+    </button>
+  );
+
+  // ----- Vista de dia -----
+  const dayView = () => {
+    const list = byDay[date] || [];
+    return (
+      <div className="bg-white rounded-xl shadow p-6">
+        {list.length === 0 ? (
+          <p className="text-gray-400 text-center py-6">No hay citas para esta fecha.</p>
+        ) : (
+          <div className="space-y-3">
+            {list.map((a) => {
+              const s = STATUS[a.status] || { text: a.status, cls: 'bg-gray-100 text-gray-700' };
+              return (
+                <div key={a.id} className="flex items-center gap-4 p-4 border rounded-lg hover:bg-gray-50">
+                  <div className="text-dental-600 font-bold w-16 text-center">{hhmm(a.date)}</div>
+                  <div className="flex-1">
+                    <p className="font-medium">{a.patient.firstName} {a.patient.lastName}</p>
+                    <p className="text-sm text-gray-500">Dr. {a.dentist.name} · {a.duration} min{a.notes ? ` · ${a.notes}` : ''}</p>
+                  </div>
+                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.text}</span>
+                  <select value={a.status} onChange={(e) => setStatus(a.id, e.target.value)}
+                    className="border rounded-lg px-2 py-1 text-sm">
+                    {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
   };
 
-  const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
+  // ----- Vista de semana -----
+  const weekView = () => (
+    <div className="grid grid-cols-1 md:grid-cols-7 gap-2">
+      {Array.from({ length: 7 }, (_, i) => {
+        const d = addDays(from, i);
+        const list = byDay[d] || [];
+        const isToday = d === today();
+        return (
+          <div key={d} className={`bg-white rounded-xl shadow p-2 min-h-[160px] ${isToday ? 'ring-2 ring-dental-500' : ''}`}>
+            <button onClick={() => openDay(d)} className="w-full text-left mb-2 hover:underline">
+              <span className="text-xs text-gray-500">{DAY_NAMES[i]}</span>{' '}
+              <span className={`font-bold ${isToday ? 'text-dental-600' : 'text-gray-800'}`}>{fromStr(d).getDate()}</span>
+            </button>
+            <div className="space-y-1">
+              {list.length === 0 && <p className="text-xs text-gray-300">—</p>}
+              {list.map(a => (
+                <button key={a.id} onClick={() => openDay(d)}
+                  title={`${a.patient.firstName} ${a.patient.lastName} · Dr. ${a.dentist.name}`}
+                  className={`w-full text-left text-xs rounded px-2 py-1 ${chipCls(a)}`}>
+                  <span className="font-bold">{hhmm(a.date)}</span> {a.patient.firstName} {a.patient.lastName}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  // ----- Vista de mes -----
+  const monthView = () => {
+    const month = fromStr(date).getMonth();
+    return (
+      <div className="bg-white rounded-xl shadow p-2">
+        <div className="grid grid-cols-7 text-center text-xs text-gray-500 mb-1">
+          {DAY_NAMES.map(n => <div key={n} className="py-1">{n}</div>)}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {Array.from({ length: 42 }, (_, i) => {
+            const d = addDays(from, i);
+            const dd = fromStr(d);
+            const list = (byDay[d] || []).filter(a => a.status !== 'CANCELLED');
+            const isToday = d === today();
+            const other = dd.getMonth() !== month;
+            return (
+              <button key={d} onClick={() => openDay(d)}
+                className={`text-left border rounded-lg p-1 min-h-[84px] hover:bg-dental-50 ${other ? 'bg-gray-50 text-gray-300' : ''} ${isToday ? 'ring-2 ring-dental-500' : ''}`}>
+                <div className={`text-xs font-bold ${isToday ? 'text-dental-600' : ''}`}>{dd.getDate()}</div>
+                {list.slice(0, 2).map(a => (
+                  <div key={a.id} className={`text-[10px] truncate rounded px-1 mt-0.5 ${STATUS[a.status].cls}`}>
+                    {hhmm(a.date)} {a.patient.firstName}
+                  </div>
+                ))}
+                {list.length > 2 && <div className="text-[10px] text-gray-500 mt-0.5">+{list.length - 2} más</div>}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h2 className="text-2xl font-bold text-gray-800">Citas</h2>
-        <div className="flex gap-3">
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="border rounded-lg px-3 py-2" />
-          <button onClick={() => setShowForm(!showForm)}
-            className="bg-dental-600 text-white px-4 py-2 rounded-lg hover:bg-dental-700">
-            + Nueva cita
-          </button>
+        <button onClick={() => setShowForm(!showForm)}
+          className="bg-dental-600 text-white px-4 py-2 rounded-lg hover:bg-dental-700">
+          + Nueva cita
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 mb-6">
+        <div className="flex rounded-lg overflow-hidden border">
+          {viewBtn('day', 'Día')}
+          {viewBtn('week', 'Semana')}
+          {viewBtn('month', 'Mes')}
         </div>
+        <div className="flex items-center gap-1">
+          <button onClick={() => move(-1)} className="px-3 py-2 bg-white border rounded-lg hover:bg-gray-50">←</button>
+          <button onClick={() => setDate(today())} className="px-3 py-2 bg-white border rounded-lg hover:bg-gray-50">Hoy</button>
+          <button onClick={() => move(1)} className="px-3 py-2 bg-white border rounded-lg hover:bg-gray-50">→</button>
+        </div>
+        <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)}
+          className="border rounded-lg px-3 py-2" />
+        <p className="font-semibold text-gray-700 capitalize">{title()}</p>
       </div>
 
       {showForm && (
@@ -130,33 +292,13 @@ export default function Appointments() {
         </div>
       )}
 
-      <div className="bg-white rounded-xl shadow p-6">
-        {appointments.length === 0 ? (
-          <p className="text-gray-400 text-center py-6">No hay citas para esta fecha.</p>
-        ) : (
-          <div className="space-y-3">
-            {appointments.map((a) => {
-              const s = statusLabel[a.status] || { text: a.status, cls: 'bg-gray-100 text-gray-700' };
-              return (
-                <div key={a.id} className="flex items-center gap-4 p-4 border rounded-lg hover:bg-gray-50">
-                  <div className="text-dental-600 font-bold w-14 text-center">
-                    {new Date(a.date).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}
-                  </div>
-                  <div className="flex-1">
-                    <p className="font-medium">{a.patient.firstName} {a.patient.lastName}</p>
-                    <p className="text-sm text-gray-500">Dr. {a.dentist.name}</p>
-                  </div>
-                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.text}</span>
-                  <select value={a.status} onChange={(e) => setStatus(a.id, e.target.value)}
-                    className="border rounded-lg px-2 py-1 text-sm">
-                    {Object.entries(statusLabel).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {view === 'day' && dayView()}
+      {view === 'week' && weekView()}
+      {view === 'month' && monthView()}
+
+      {view !== 'day' && (
+        <p className="text-xs text-gray-400 mt-3">Toca un día o una cita para verla completa y cambiar su estado.</p>
+      )}
     </div>
   );
 }

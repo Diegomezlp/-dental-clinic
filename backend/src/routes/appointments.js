@@ -44,6 +44,13 @@ router.get('/', auth, async (req, res) => {
       const range = dayRange(req.query.date);
       if (!range) return res.status(400).json({ error: 'Fecha no válida' });
       where.date = { gte: range.start, lt: range.end };
+    } else if (req.query.from && req.query.to) {
+      // Rango de dias (ambos incluidos), maximo 62 dias
+      const a = dayRange(req.query.from);
+      const b = dayRange(req.query.to);
+      if (!a || !b || b.end <= a.start) return res.status(400).json({ error: 'Rango de fechas no válido' });
+      if ((b.end - a.start) / (24 * HOUR) > 62) return res.status(400).json({ error: 'El rango es muy largo (máximo 62 días)' });
+      where.date = { gte: a.start, lt: b.end };
     }
     const appointments = await prisma.appointment.findMany({
       where,
