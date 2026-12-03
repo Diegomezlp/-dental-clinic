@@ -145,12 +145,12 @@ export default function Finance() {
                 <tr className="text-left text-gray-500 border-b">
                   <th className="pb-2">Fecha</th><th className="pb-2">Paciente</th>
                   <th className="pb-2">Presupuesto</th><th className="pb-2">Forma</th>
-                  <th className="pb-2 text-right">Monto</th>
+                  <th className="pb-2 text-right">Monto</th><th className="pb-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {payments.length === 0 ? (
-                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">Sin cobros.</td></tr>
+                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">Sin cobros.</td></tr>
                 ) : payments.map(p => (
                   <tr key={p.id} className="border-b last:border-0">
                     <td className="py-2">{new Date(p.createdAt).toLocaleString('es')}</td>
@@ -158,6 +158,10 @@ export default function Finance() {
                     <td className="py-2">{p.quoteId ? `#${p.quoteId}` : '—'}</td>
                     <td className="py-2">{METHODS[p.method]}</td>
                     <td className="py-2 text-right font-medium">{money(p.amount)}</td>
+                    <td className="py-2 text-right">
+                      <a href={`/print/receipt/${p.id}`} target="_blank" rel="noopener noreferrer"
+                        className="text-dental-600 hover:underline whitespace-nowrap">🖨️ Recibo</a>
+                    </td>
                   </tr>
                 ))}
               </tbody>

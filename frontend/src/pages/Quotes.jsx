@@ -170,6 +170,10 @@ export default function Quotes() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
+                  <a href={`/print/quote/${q.id}`} target="_blank" rel="noopener noreferrer"
+                    className="px-3 py-1 rounded-lg border text-sm text-dental-700 hover:bg-dental-50">
+                    🖨️ PDF
+                  </a>
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${STATUS[q.status].cls}`}>
                     {STATUS[q.status].text}
                   </span>

@@ -13,6 +13,8 @@ import Users from './pages/Users';
 import PatientDetail from './pages/PatientDetail';
 import FollowUps from './pages/FollowUps';
 import Help from './pages/Help';
+import PrintQuote from './pages/PrintQuote';
+import PrintReceipt from './pages/PrintReceipt';
 import Layout from './components/Layout';
 
 const PrivateRoute = ({ children }) => {
@@ -24,6 +26,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/print/quote/:id" element={<PrivateRoute><PrintQuote /></PrivateRoute>} />
+      <Route path="/print/receipt/:id" element={<PrivateRoute><PrintReceipt /></PrivateRoute>} />
       <Route path="/" element={
         <PrivateRoute>
           <Layout />

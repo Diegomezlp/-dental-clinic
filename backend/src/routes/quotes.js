@@ -26,6 +26,28 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+// GET /api/quotes/:id  -> un presupuesto con su total (y lo pagado, solo para quien ve finanzas)
+router.get('/:id', auth, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+    const canMoney = ['ADMIN', 'RECEPTIONIST'].includes(req.user.role);
+
+    const quote = await prisma.quote.findUnique({
+      where: { id },
+      include: { ...include, payments: canMoney }
+    });
+    if (!quote) return res.status(404).json({ error: 'Presupuesto no encontrado' });
+
+    const { payments, ...rest } = quote;
+    const total = quote.items.reduce((s, i) => s + i.price * i.quantity, 0);
+    const paid = canMoney ? payments.reduce((s, p) => s + p.amount, 0) : null;
+    res.json({ ...rest, total, paid });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/quotes  { patientId, notes, items: [{ treatmentId, tooth, quantity }] }
 router.post('/', auth, async (req, res) => {
   try {

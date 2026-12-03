@@ -86,6 +86,68 @@ router.get('/payments', auth, async (req, res) => {
   }
 });
 
+// GET /api/finance/payments/:id  -> datos para el recibo
+router.get('/payments/:id', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+
+    const payment = await prisma.payment.findUnique({
+      where: { id },
+      include: {
+        patient: true,
+        quote: {
+          include: {
+            items: { include: { treatment: true }, orderBy: { id: 'asc' } },
+            payments: { orderBy: { id: 'asc' } }
+          }
+        }
+      }
+    });
+    if (!payment) return res.status(404).json({ error: 'Cobro no encontrado' });
+
+    // Saldo despues de ESTE cobro: se suman los cobros hasta este, no los que vinieron despues
+    let quote = null;
+    if (payment.quote) {
+      const total = quoteTotal(payment.quote);
+      const paidUntil = sum(payment.quote.payments.filter(p => p.id <= payment.id));
+      quote = {
+        id: payment.quote.id,
+        total,
+        paidUntil,
+        balance: Math.round((total - paidUntil) * 100) / 100,
+        items: payment.quote.items.map(i => ({
+          name: i.treatment.name,
+          tooth: i.tooth,
+          quantity: i.quantity,
+          price: i.price
+        }))
+      };
+    }
+
+    const user = payment.userId
+      ? await prisma.user.findUnique({ where: { id: payment.userId }, select: { name: true } })
+      : null;
+
+    res.json({
+      id: payment.id,
+      createdAt: payment.createdAt,
+      amount: payment.amount,
+      method: payment.method,
+      notes: payment.notes,
+      patient: {
+        firstName: payment.patient.firstName,
+        lastName: payment.patient.lastName,
+        phone: payment.patient.phone
+      },
+      receivedBy: user ? user.name : null,
+      quote
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST /api/finance/payments  { patientId, quoteId?, amount, method, notes }
 router.post('/payments', auth, async (req, res) => {
   try {

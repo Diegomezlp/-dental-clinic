@@ -50,6 +50,7 @@ app.use('/api/quotes', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST']), 
 app.use('/api/finance', auth, auth.access(['ADMIN', 'RECEPTIONIST']), require('./routes/finance'));
 app.use('/api/inventory', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/inventory'));
 app.use('/api/users', auth, auth.access(['ADMIN']), require('./routes/users'));
+app.use('/api/clinic', auth, auth.access(ALL), require('./routes/clinic'));
 app.use('/api/followups', auth, auth.access(ALL, ['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/followups'));
 
 // Para un servicio externo que "despierte" la revision diaria (opcional).
