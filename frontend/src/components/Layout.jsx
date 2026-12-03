@@ -1,28 +1,9 @@
 import React from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 
-const ALL = ['ADMIN', 'DENTIST', 'RECEPTIONIST', 'ASSISTANT'];
+import { MODULES, ROLE_NAMES } from '../services/modules';
 
-// Debe coincidir con los permisos del backend
-const MENU = [
-  { to: '/',             label: '📊 Dashboard',     roles: ALL, end: true },
-  { to: '/patients',     label: '👥 Pacientes',     roles: ALL },
-  { to: '/appointments', label: '📅 Citas',         roles: ALL },
-  { to: '/followups',    label: '🔔 Seguimientos',  roles: ALL },
-  { to: '/odontogram',   label: '🦷 Odontograma',   roles: ['ADMIN', 'DENTIST', 'ASSISTANT'] },
-  { to: '/treatments',   label: '💊 Tratamientos',  roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'] },
-  { to: '/quotes',       label: '🧾 Presupuestos',  roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'] },
-  { to: '/finance',      label: '💰 Finanzas',      roles: ['ADMIN', 'RECEPTIONIST'] },
-  { to: '/inventory',    label: '📦 Inventario',    roles: ['ADMIN', 'DENTIST', 'ASSISTANT'] },
-  { to: '/users',        label: '🔐 Usuarios',      roles: ['ADMIN'] }
-];
-
-const ROLE_NAMES = {
-  ADMIN: 'Administrador',
-  DENTIST: 'Odontólogo',
-  RECEPTIONIST: 'Recepcionista',
-  ASSISTANT: 'Asistente'
-};
+const MENU = MODULES.map(m => ({ to: m.to, end: m.end, roles: m.roles, label: `${m.icon} ${m.name}` }));
 
 export default function Layout() {
   const navigate = useNavigate();

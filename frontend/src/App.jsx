@@ -12,6 +12,7 @@ import Inventory from './pages/Inventory';
 import Users from './pages/Users';
 import PatientDetail from './pages/PatientDetail';
 import FollowUps from './pages/FollowUps';
+import Help from './pages/Help';
 import Layout from './components/Layout';
 
 const PrivateRoute = ({ children }) => {
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="finance" element={<Finance />} />
         <Route path="inventory" element={<Inventory />} />
         <Route path="followups" element={<FollowUps />} />
+        <Route path="help" element={<Help />} />
         <Route path="users" element={<Users />} />
       </Route>
     </Routes>
