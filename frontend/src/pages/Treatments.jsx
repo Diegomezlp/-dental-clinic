@@ -3,29 +3,73 @@ import api from '../services/api';
 
 const UNITS = { DAY: 'días', WEEK: 'semanas', MONTH: 'meses' };
 const UNIT_ONE = { DAY: 'día', WEEK: 'semana', MONTH: 'mes' };
+const MAX = { DAY: 3650, WEEK: 520, MONTH: 120 };
 
 export const followUpText = (t) =>
   t.followUpValue
     ? `Cada ${t.followUpValue} ${t.followUpValue === 1 ? UNIT_ONE[t.followUpUnit] : UNITS[t.followUpUnit]}`
     : 'Sin seguimiento';
 
-// "6 meses", "2 semanas", "15 dias" -> { value, unit }. Vacio -> sin seguimiento. Otra cosa -> null.
-function parseInterval(text) {
-  const s = text.trim().toLowerCase();
-  if (s === '') return { value: '', unit: '' };
-  const m = s.match(/^(\d+)\s*(d[ií]as?|semanas?|mes(?:es)?)$/);
-  if (!m) return null;
-  const word = m[2];
-  const unit = word.startsWith('d') ? 'DAY' : word.startsWith('s') ? 'WEEK' : 'MONTH';
-  return { value: parseInt(m[1]), unit };
+// Ejemplo: si el tratamiento se hiciera hoy, cuando seria el control
+function previewDate(value, unit) {
+  const n = parseInt(value);
+  if (!n || n < 1 || n > MAX[unit]) return null;
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  if (unit === 'DAY') d.setDate(d.getDate() + n);
+  else if (unit === 'WEEK') d.setDate(d.getDate() + 7 * n);
+  else {
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + n);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last));
+  }
+  return d.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
 const emptyForm = { name: '', price: '', followUpValue: '', followUpUnit: 'MONTH' };
+
+// Cuadro para elegir cada cuanto vuelve el paciente: numero + dia/semana/mes, con ejemplo en vivo
+function IntervalPicker({ value, unit, onChange }) {
+  const example = previewDate(value, unit);
+  const quick = [
+    ['1 semana', 1, 'WEEK'], ['15 días', 15, 'DAY'], ['1 mes', 1, 'MONTH'],
+    ['3 meses', 3, 'MONTH'], ['6 meses', 6, 'MONTH'], ['1 año', 12, 'MONTH']
+  ];
+  return (
+    <div>
+      <div className="flex gap-2">
+        <input type="number" min="1" max={MAX[unit]} value={value} placeholder="Ej: 6"
+          onChange={(e) => onChange(e.target.value, unit)} className={input} />
+        <select value={unit} onChange={(e) => onChange(value, e.target.value)} className={input}>
+          {Object.entries(UNITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-wrap gap-2 mt-2">
+        {quick.map(([label, v, u]) => (
+          <button key={label} type="button" onClick={() => onChange(String(v), u)}
+            className={`px-3 py-1 rounded-full text-xs border hover:bg-dental-50 ${
+              String(value) === String(v) && unit === u ? 'bg-dental-100 border-dental-500 text-dental-700' : 'bg-white text-gray-600'}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className={`text-sm mt-2 ${example ? 'text-dental-700' : 'text-gray-400'}`}>
+        {example
+          ? `Si se hace hoy, el control sería el ${example}.`
+          : value === '' ? 'Sin número: no habrá seguimiento.' : `Escribe un número de 1 a ${MAX[unit]}.`}
+      </p>
+    </div>
+  );
+}
 
 export default function Treatments() {
   const [treatments, setTreatments] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [editor, setEditor] = useState(null); // { t, value, unit }
 
   const load = () => api.get('/treatments').then(r => setTreatments(r.data)).catch(console.error);
   useEffect(() => { load(); }, []);
@@ -53,20 +97,25 @@ export default function Treatments() {
     load();
   };
 
-  const changeFollowUp = async (t) => {
-    const current = t.followUpValue ? `${t.followUpValue} ${UNITS[t.followUpUnit]}` : '';
-    const text = window.prompt(
-      `Cada cuánto debe volver el paciente después de "${t.name}"?\n\nEscribe por ejemplo: 15 días, 2 semanas o 6 meses.\nDéjalo vacío si no lleva seguimiento.`,
-      current
-    );
-    if (text === null) return;
-    const parsed = parseInterval(text);
-    if (!parsed) return alert('No se entendió. Escribe un número y la unidad. Ejemplo: 6 meses');
+  const openEditor = (t) =>
+    setEditor({ t, value: t.followUpValue ? String(t.followUpValue) : '', unit: t.followUpUnit || 'MONTH' });
+
+  const saveEditor = async (remove = false) => {
+    const { t, value, unit } = editor;
+    if (!remove && value !== '' && !previewDate(value, unit)) {
+      return alert(`Escribe un número de 1 a ${MAX[unit]}.`);
+    }
+    setSaving(true);
     try {
-      await api.put(`/treatments/${t.id}`, { followUpValue: parsed.value, followUpUnit: parsed.unit });
+      await api.put(`/treatments/${t.id}`, remove || value === ''
+        ? { followUpValue: '', followUpUnit: '' }
+        : { followUpValue: value, followUpUnit: unit });
+      setEditor(null);
       load();
     } catch (err) {
       alert('Error: ' + (err.response?.data?.error || err.message));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -75,13 +124,11 @@ export default function Treatments() {
     load();
   };
 
-  const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
-
   return (
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">Catálogo de tratamientos</h2>
 
-      <form onSubmit={add} className="bg-white rounded-xl shadow p-6 mb-6 grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+      <form onSubmit={add} className="bg-white rounded-xl shadow p-6 mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -92,21 +139,17 @@ export default function Treatments() {
           <input required type="number" min="0" step="0.01" value={form.price}
             onChange={(e) => setForm({ ...form, price: e.target.value })} className={input} />
         </div>
-        <div>
+        <div className="md:row-span-2">
           <label className="block text-sm font-medium text-gray-700 mb-1">Seguimiento cada (opcional)</label>
-          <div className="flex gap-2">
-            <input type="number" min="1" value={form.followUpValue} placeholder="6"
-              onChange={(e) => setForm({ ...form, followUpValue: e.target.value })} className={input} />
-            <select value={form.followUpUnit} onChange={(e) => setForm({ ...form, followUpUnit: e.target.value })}
-              className={input}>
-              {Object.entries(UNITS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </div>
+          <IntervalPicker value={form.followUpValue} unit={form.followUpUnit}
+            onChange={(v, u) => setForm({ ...form, followUpValue: v, followUpUnit: u })} />
         </div>
-        <button type="submit" disabled={saving}
-          className="bg-dental-600 text-white px-6 py-2 rounded-lg hover:bg-dental-700 disabled:opacity-50">
-          {saving ? 'Guardando...' : '+ Agregar'}
-        </button>
+        <div className="md:col-span-2">
+          <button type="submit" disabled={saving}
+            className="bg-dental-600 text-white px-6 py-2 rounded-lg hover:bg-dental-700 disabled:opacity-50">
+            {saving ? 'Guardando...' : '+ Agregar tratamiento'}
+          </button>
+        </div>
       </form>
 
       <div className="bg-white rounded-xl shadow p-6">
@@ -131,7 +174,7 @@ export default function Treatments() {
                 <td className="py-2">{t.active ? 'Activo' : 'Oculto'}</td>
                 <td className="py-2 text-right space-x-3">
                   <button onClick={() => changePrice(t)} className="text-dental-600 hover:underline">Cambiar precio</button>
-                  <button onClick={() => changeFollowUp(t)} className="text-dental-600 hover:underline">Cambiar seguimiento</button>
+                  <button onClick={() => openEditor(t)} className="text-dental-600 hover:underline">Cambiar seguimiento</button>
                   <button onClick={() => toggle(t)} className="text-gray-500 hover:underline">
                     {t.active ? 'Ocultar' : 'Activar'}
                   </button>
@@ -144,6 +187,35 @@ export default function Treatments() {
           Cuando marcas este tratamiento como realizado en un presupuesto, el sistema programa el control y avisa antes de la fecha.
         </p>
       </div>
+
+      {editor && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50"
+          onClick={() => setEditor(null)}>
+          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-1">Seguimiento</h3>
+            <p className="text-sm text-gray-500 mb-4">
+              ¿Cada cuánto debe volver el paciente después de <b>{editor.t.name}</b>?
+            </p>
+            <IntervalPicker value={editor.value} unit={editor.unit}
+              onChange={(v, u) => setEditor({ ...editor, value: v, unit: u })} />
+            <div className="flex flex-wrap gap-3 mt-6">
+              <button onClick={() => saveEditor(false)} disabled={saving}
+                className="bg-dental-600 text-white px-5 py-2 rounded-lg hover:bg-dental-700 disabled:opacity-50">
+                {saving ? 'Guardando...' : 'Guardar'}
+              </button>
+              <button onClick={() => setEditor(null)} className="px-5 py-2 rounded-lg border hover:bg-gray-50">
+                Cancelar
+              </button>
+              {editor.t.followUpValue && (
+                <button onClick={() => saveEditor(true)} disabled={saving}
+                  className="px-5 py-2 text-red-600 hover:underline ml-auto">
+                  Quitar seguimiento
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
