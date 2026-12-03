@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { localToday, toStr, fromStr, addDays, weekStart, monthBounds, addMonths } from '../services/dates';
 
@@ -30,12 +31,20 @@ function rangeFor(view, date) {
 
 export default function Appointments() {
   const [view, setView] = useState('day');
-  const [date, setDate] = useState(today());
+  // Si vienes desde Seguimientos, el formulario llega abierto y con el paciente elegido
+  const [sp, setSp] = useSearchParams();
+  const [forText] = useState(sp.get('for'));
+  const [date, setDate] = useState(sp.get('day') || today());
   const [appointments, setAppointments] = useState([]);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(sp.has('patientId'));
   const [patients, setPatients] = useState([]);
   const [dentists, setDentists] = useState([]);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => ({
+    ...emptyForm,
+    patientId: sp.get('patientId') || '',
+    dentistId: sp.get('dentistId') || '',
+    day: sp.get('day') || emptyForm.day
+  }));
   const [saving, setSaving] = useState(false);
 
   const [from, to] = rangeFor(view, date);
@@ -96,6 +105,7 @@ export default function Appointments() {
       setShowForm(false);
       setDate(form.day);
       setForm(emptyForm);
+      setSp({}, { replace: true });
       load();
     } catch (err) {
       alert('Error al guardar: ' + (err.response?.data?.error || err.message));
@@ -252,6 +262,11 @@ export default function Appointments() {
       {showForm && (
         <div className="bg-white rounded-xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">Agendar cita</h3>
+          {forText && (
+            <div className="bg-dental-50 border border-dental-100 text-dental-700 rounded-lg p-3 mb-4 text-sm">
+              🔔 Esta cita es para el control de <b>{forText}</b>. Al guardarla, el seguimiento se cierra solo.
+            </div>
+          )}
           {patients.length === 0 && (
             <p className="text-red-500 mb-3">Primero registra un paciente.</p>
           )}

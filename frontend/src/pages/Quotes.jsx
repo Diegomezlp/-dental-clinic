@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 
 const STATUS = {
@@ -16,7 +17,8 @@ export default function Quotes() {
   const [patients, setPatients] = useState([]);
   const [treatments, setTreatments] = useState([]);
   const [quotes, setQuotes] = useState([]);
-  const [filter, setFilter] = useState('');
+  const [sp] = useSearchParams();
+  const [filter, setFilter] = useState(sp.get('patientId') || '');
   const [showForm, setShowForm] = useState(false);
   const [patientId, setPatientId] = useState('');
   const [notes, setNotes] = useState('');

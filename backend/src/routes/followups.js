@@ -10,7 +10,14 @@ const { maybeRun, runNow } = require('../jobs/followups');
 const include = {
   patient: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
   treatment: { select: { id: true, name: true, followUpValue: true, followUpUnit: true } },
-  dentist: { select: { id: true, name: true } }
+  dentist: { select: { id: true, name: true } },
+  // De donde viene: el presupuesto y el diente
+  quoteItem: { select: { quoteId: true, tooth: true } },
+  // Avisos de este seguimiento (para la historia)
+  alerts: {
+    select: { id: true, kind: true, channel: true, status: true, createdAt: true, error: true },
+    orderBy: { createdAt: 'asc' }
+  }
 };
 
 // GET /api/followups/summary
