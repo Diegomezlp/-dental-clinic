@@ -3,6 +3,17 @@ const router = express.Router();
 const prisma = require('../prisma');
 const auth = require('../middleware/auth');
 const { dayRange, localTime, HOUR } = require('../time');
+const { syncForAppointment } = require('../services/followups');
+
+// Cierra o reabre seguimientos segun la cita. Si falla, la cita igual se guarda.
+async function syncFollowUps(appointment) {
+  try {
+    return await syncForAppointment(appointment);
+  } catch (e) {
+    console.error('No se pudo actualizar los seguimientos:', e.message);
+    return { closed: [], reopened: 0 };
+  }
+}
 
 const STATUSES = ['SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELLED'];
 const include = { patient: true, dentist: true };
@@ -99,7 +110,8 @@ router.post('/', auth, async (req, res) => {
       data: { patientId, dentistId, date, duration, notes: req.body.notes || null },
       include
     });
-    res.status(201).json(appointment);
+    const followUps = await syncFollowUps(appointment);
+    res.status(201).json({ ...appointment, followUpsClosed: followUps.closed });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -145,7 +157,8 @@ router.put('/:id', auth, async (req, res) => {
     }
 
     const appointment = await prisma.appointment.update({ where: { id }, data, include });
-    res.json(appointment);
+    const followUps = await syncFollowUps(appointment);
+    res.json({ ...appointment, followUpsClosed: followUps.closed, followUpsReopened: followUps.reopened });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

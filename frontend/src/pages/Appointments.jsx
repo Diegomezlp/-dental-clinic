@@ -83,13 +83,16 @@ export default function Appointments() {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/appointments', {
+      const { data } = await api.post('/appointments', {
         patientId: form.patientId,
         dentistId: form.dentistId,
         date: new Date(`${form.day}T${form.time}`).toISOString(),
         duration: form.duration,
         notes: form.notes
       });
+      if (data.followUpsClosed?.length) {
+        alert(`Cita guardada.\nSe cerró el seguimiento de: ${data.followUpsClosed.join(', ')}.`);
+      }
       setShowForm(false);
       setDate(form.day);
       setForm(emptyForm);
@@ -103,7 +106,13 @@ export default function Appointments() {
 
   const setStatus = async (id, status) => {
     try {
-      await api.put(`/appointments/${id}`, { status });
+      const { data } = await api.put(`/appointments/${id}`, { status });
+      if (data.followUpsClosed?.length) {
+        alert(`Se cerró el seguimiento de: ${data.followUpsClosed.join(', ')}.`);
+      }
+      if (data.followUpsReopened) {
+        alert(`Se volvió a abrir ${data.followUpsReopened} seguimiento(s) porque la cita se canceló.`);
+      }
     } catch (err) {
       alert(err.response?.data?.error || err.message);
     }

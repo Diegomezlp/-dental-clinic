@@ -173,6 +173,60 @@ async function runAlerts(opts = {}) {
   return { checked: list.length, created, ...dispatched };
 }
 
+// Una cita cuenta para un seguimiento si cae desde 30 dias antes del control en adelante.
+// Asi, una cita de rutina muy temprana no cierra un control que esta lejos.
+const WINDOW_DAYS = 30;
+
+const pad = (n) => String(n).padStart(2, '0');
+function dayText(date) {
+  const l = new Date(date.getTime() + OFFSET * HOUR);
+  return `${pad(l.getUTCDate())}/${pad(l.getUTCMonth() + 1)}/${l.getUTCFullYear()}`;
+}
+
+// Se llama al crear o cambiar una cita.
+// - Cita activa: cierra los seguimientos pendientes del paciente que le correspondan.
+// - Cita cancelada o movida lejos: vuelve a abrir los que ella habia cerrado.
+// Devuelve { closed: [nombres de tratamientos], reopened: numero }
+async function syncForAppointment(appt) {
+  const out = { closed: [], reopened: 0 };
+  const reach = new Date(appt.date.getTime() + WINDOW_DAYS * DAY);
+
+  // 1) Reabrir los que esta cita habia cerrado y ya no le corresponden
+  const linked = await prisma.followUp.findMany({
+    where: { closedByAppointmentId: appt.id, status: 'ATTENDED' }
+  });
+  const toReopen = linked
+    .filter(f => appt.status === 'CANCELLED' || f.dueDate > reach)
+    .map(f => f.id);
+  if (toReopen.length) {
+    const r = await prisma.followUp.updateMany({
+      where: { id: { in: toReopen }, status: 'ATTENDED' },
+      data: { status: 'PENDING', attendedAt: null, attendedById: null, closedByAppointmentId: null, notes: null }
+    });
+    out.reopened = r.count;
+  }
+  if (appt.status === 'CANCELLED') return out;
+
+  // 2) Cerrar los pendientes que correspondan
+  const pending = await prisma.followUp.findMany({
+    where: { patientId: appt.patientId, status: 'PENDING', dueDate: { lte: reach } },
+    include: { treatment: { select: { name: true } } }
+  });
+  if (pending.length) {
+    const r = await prisma.followUp.updateMany({
+      where: { id: { in: pending.map(f => f.id) }, status: 'PENDING' },
+      data: {
+        status: 'ATTENDED',
+        attendedAt: new Date(),
+        closedByAppointmentId: appt.id,
+        notes: `Cerrado solo al agendar la cita del ${dayText(appt.date)}`
+      }
+    });
+    if (r.count > 0) out.closed = pending.map(f => f.treatment.name);
+  }
+  return out;
+}
+
 // Numeros para el panel y el Dashboard
 async function counts() {
   const now = new Date();
@@ -182,4 +236,4 @@ async function counts() {
   return out;
 }
 
-module.exports = { addInterval, daysLeft, decorate, bucketOf, syncForItem, runAlerts, counts };
+module.exports = { addInterval, daysLeft, decorate, bucketOf, syncForItem, syncForAppointment, runAlerts, counts };

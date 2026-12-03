@@ -251,6 +251,8 @@ model FollowUp {
   notes           String?
   attendedAt      DateTime?
   attendedById    Int?
+  // Si se cerro solo al agendar una cita, aqui queda el numero de esa cita
+  closedByAppointmentId Int?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
