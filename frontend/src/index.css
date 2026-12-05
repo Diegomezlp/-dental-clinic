@@ -1,3 +1,37 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ---------- Celular ---------- */
+@media (max-width: 767px) {
+  /* Las tablas se deslizan de lado en vez de romper la pantalla */
+  table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  th,
+  td {
+    white-space: nowrap;
+  }
+
+  /* Evita que el celular haga zoom solo al tocar un campo */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* Botones y enlaces mas faciles de tocar */
+  button,
+  select {
+    min-height: 40px;
+  }
+
+  /* Ventanas emergentes con espacio para el dedo */
+  .fixed.inset-0 > div {
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+}

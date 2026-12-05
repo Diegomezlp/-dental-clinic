@@ -151,7 +151,7 @@ export default function Appointments() {
             {list.map((a) => {
               const s = STATUS[a.status] || { text: a.status, cls: 'bg-gray-100 text-gray-700' };
               return (
-                <div key={a.id} className="flex items-center gap-4 p-4 border rounded-lg hover:bg-gray-50">
+                <div key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 border rounded-lg hover:bg-gray-50">
                   <div className="text-dental-600 font-bold w-16 text-center">{hhmm(a.date)}</div>
                   <div className="flex-1">
                     <p className="font-medium">{a.patient.firstName} {a.patient.lastName}</p>

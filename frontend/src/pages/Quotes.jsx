@@ -83,9 +83,9 @@ export default function Quotes() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h2 className="text-2xl font-bold text-gray-800">Presupuestos</h2>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <select value={filter} onChange={(e) => setFilter(e.target.value)} className="border rounded-lg px-3 py-2">
             <option value="">Todos los pacientes</option>
             {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
@@ -119,20 +119,20 @@ export default function Quotes() {
 
           <div className="space-y-2 mb-4">
             {lines.map((l, i) => (
-              <div key={i} className="grid grid-cols-12 gap-2 items-center">
+              <div key={i} className="grid grid-cols-2 md:grid-cols-12 gap-2 items-center border md:border-0 rounded-lg p-2 md:p-0">
                 <select required value={l.treatmentId} onChange={(e) => setLine(i, { treatmentId: e.target.value })}
-                  className={`${input} col-span-6`}>
+                  className={`${input} col-span-2 md:col-span-6`}>
                   <option value="">Tratamiento</option>
                   {treatments.map(t => <option key={t.id} value={t.id}>{t.name} - Q {t.price.toFixed(2)}</option>)}
                 </select>
                 <input type="number" min="11" max="48" placeholder="Diente" value={l.tooth}
-                  onChange={(e) => setLine(i, { tooth: e.target.value })} className={`${input} col-span-2`} />
+                  onChange={(e) => setLine(i, { tooth: e.target.value })} className={`${input} col-span-1 md:col-span-2`} />
                 <input type="number" min="1" value={l.quantity}
-                  onChange={(e) => setLine(i, { quantity: e.target.value })} className={`${input} col-span-2`} />
-                <span className="col-span-1 text-sm text-right">{money(priceOf(l.treatmentId) * (parseInt(l.quantity) || 0))}</span>
+                  onChange={(e) => setLine(i, { quantity: e.target.value })} className={`${input} col-span-1 md:col-span-2`} />
+                <span className="col-span-1 md:col-span-1 text-sm md:text-right font-medium">{money(priceOf(l.treatmentId) * (parseInt(l.quantity) || 0))}</span>
                 <button type="button" disabled={lines.length === 1}
                   onClick={() => setLines(lines.filter((_, idx) => idx !== i))}
-                  className="col-span-1 text-red-500 disabled:opacity-30">✕</button>
+                  className="col-span-1 md:col-span-1 text-red-500 disabled:opacity-30 text-right md:text-center">✕<span className="md:hidden"> Quitar</span></button>
               </div>
             ))}
             <button type="button" onClick={() => setLines([...lines, { ...emptyLine }])}
@@ -161,7 +161,7 @@ export default function Quotes() {
           const done = q.items.filter(i => i.done).length;
           return (
             <div key={q.id} className="bg-white rounded-xl shadow p-6">
-              <div className="flex items-center justify-between mb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
                   <p className="font-semibold">{q.patient.firstName} {q.patient.lastName}</p>
                   <p className="text-xs text-gray-500">
