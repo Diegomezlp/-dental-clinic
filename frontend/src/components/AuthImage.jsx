@@ -3,7 +3,7 @@ import api from '../services/api';
 
 // Una <img> normal no puede mandar la contraseña de sesion. Esta pide la imagen con ella
 // y la muestra. Por eso las fotos de pacientes no tienen un link publico.
-export default function AuthImage({ path, alt = '', className = '', fallback = null, onClick }) {
+export default function AuthImage({ path, alt = '', className = '', fallback = null, onClick, onResult }) {
   const [src, setSrc] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -17,8 +17,13 @@ export default function AuthImage({ path, alt = '', className = '', fallback = n
         if (dead) return;
         url = URL.createObjectURL(r.data);
         setSrc(url);
+        if (onResult) onResult(true);
       })
-      .catch(() => { if (!dead) setFailed(true); });
+      .catch(() => {
+        if (dead) return;
+        setFailed(true);
+        if (onResult) onResult(false);
+      });
     return () => {
       dead = true;
       if (url) URL.revokeObjectURL(url);

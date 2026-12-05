@@ -57,6 +57,8 @@ export default function PatientDetail() {
   const [notFound, setNotFound] = useState(false);
   const [photoV, setPhotoV] = useState(0); // cambia al subir una foto nueva, para recargarla
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [hasPhoto, setHasPhoto] = useState(false);
+  const [zoom, setZoom] = useState(false); // foto en grande
   const role = JSON.parse(localStorage.getItem('user') || '{}').role;
 
   const load = () =>
@@ -95,7 +97,7 @@ export default function PatientDetail() {
     if (!file) return;
     setPhotoBusy(true);
     try {
-      const main = await resizeToJpeg(file, 600, 0.85);
+      const main = await resizeToJpeg(file, 1200, 0.85);
       const thumb = await resizeToJpeg(file, 200, 0.8);
       await api.put(`/records/${patient.id}/photo`, {
         data: await blobToBase64(main),
@@ -139,17 +141,21 @@ export default function PatientDetail() {
 
       <div className="flex flex-wrap items-end justify-between gap-2 mt-2 mb-4">
         <div className="flex items-center gap-4">
-          <div className="relative shrink-0">
-            <AuthImage key={photoV} path={`/records/${patient.id}/photo?thumb=1&v=${photoV}`} alt=""
-              className="w-20 h-20 rounded-full object-cover border-2 border-dental-100"
-              fallback={
-                <div className="w-20 h-20 rounded-full bg-dental-100 text-dental-700 flex items-center justify-center text-2xl font-bold">
-                  {initials}
-                </div>
-              } />
-            <label title="Cambiar foto"
-              className={`absolute -bottom-1 -right-1 bg-dental-600 text-white rounded-full w-8 h-8 flex items-center justify-center cursor-pointer shadow ${photoBusy ? 'opacity-50 pointer-events-none' : ''}`}>
-              {photoBusy ? '…' : '📷'}
+          <div className="shrink-0 flex flex-col items-center gap-1 w-28">
+            <button type="button" onClick={() => hasPhoto && setZoom(true)}
+              title={hasPhoto ? 'Toca para ver la foto en grande' : ''}
+              className={`rounded-full ${hasPhoto ? 'cursor-zoom-in hover:ring-4 hover:ring-dental-100' : 'cursor-default'}`}>
+              <AuthImage key={photoV} path={`/records/${patient.id}/photo?thumb=1&v=${photoV}`} alt="Foto del paciente"
+                onResult={setHasPhoto}
+                className="w-24 h-24 rounded-full object-cover border-2 border-dental-100"
+                fallback={
+                  <div className="w-24 h-24 rounded-full bg-dental-100 text-dental-700 flex items-center justify-center text-3xl font-bold">
+                    {initials}
+                  </div>
+                } />
+            </button>
+            <label className={`text-sm text-dental-600 hover:underline cursor-pointer text-center ${photoBusy ? 'opacity-50 pointer-events-none' : ''}`}>
+              {photoBusy ? 'Guardando...' : hasPhoto ? 'Cambiar foto' : 'Agregar foto'}
               <input type="file" accept="image/*" onChange={changePhoto} className="hidden" />
             </label>
           </div>
@@ -194,6 +200,17 @@ export default function PatientDetail() {
             {saved && <span className="text-green-600 text-sm">✓ Guardado</span>}
           </div>
         </form>
+      )}
+
+      {zoom && (
+        <div className="fixed inset-0 bg-black/80 flex flex-col items-center justify-center p-4 z-50" onClick={() => setZoom(false)}>
+          <button onClick={() => setZoom(false)} aria-label="Cerrar"
+            className="absolute top-3 right-4 text-white text-3xl px-2">✕</button>
+          <AuthImage path={`/records/${patient.id}/photo?v=${photoV}`} alt="Foto del paciente"
+            className="max-w-full max-h-[85vh] rounded-lg object-contain" />
+          <p className="text-white mt-3">{patient.firstName} {patient.lastName}</p>
+          <p className="text-gray-300 text-xs">Toca en cualquier lugar para cerrar</p>
+        </div>
       )}
 
       {tab === 'records' && <PatientRecords patientId={patient.id} role={role} />}
