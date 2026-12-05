@@ -75,6 +75,23 @@ router.get('/history', async (req, res) => {
   }
 });
 
+// GET /api/followups/patient/:patientId  -> todos los seguimientos de un paciente (cualquier estado)
+router.get('/patient/:patientId', async (req, res) => {
+  try {
+    const patientId = parseInt(req.params.patientId);
+    if (isNaN(patientId)) return res.status(400).json({ error: 'Número no válido' });
+    const now = new Date();
+    const list = await prisma.followUp.findMany({
+      where: { patientId },
+      include,
+      orderBy: { dueDate: 'desc' }
+    });
+    res.json(list.map(f => decorate(f, now)));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // PUT /api/followups/:id/date  { dueDate: 'AAAA-MM-DD' }
 router.put('/:id/date', async (req, res) => {
   try {

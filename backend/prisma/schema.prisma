@@ -58,6 +58,8 @@ model Patient {
   quotes       Quote[]
   payments     Payment[]
   followUps    FollowUp[]
+  files        PatientFile[]
+  notes        ClinicalNote[]
 }
 
 enum PaymentMethod {
@@ -301,4 +303,65 @@ model FollowUpAlert {
 
   @@unique([followUpId, kind, channel, forDueDate])
   @@index([status])
+}
+
+// ---------- Fotos, radiografias, documentos y notas clinicas ----------
+
+enum FileCategory {
+  PROFILE
+  INTRAORAL
+  XRAY
+  DOCUMENT
+}
+
+// Los archivos se guardan dentro de la base de datos (el disco de Render gratis se borra).
+// "data" es el archivo y "thumb" una miniatura. Ninguna lista los carga: solo se leen al verlos.
+model PatientFile {
+  id              Int          @id @default(autoincrement())
+  patientId       Int
+  category        FileCategory
+  filename        String
+  mimeType        String
+  size            Int
+  data            Bytes
+  thumb           Bytes?
+  sha256          String
+  note            String?
+  takenAt         DateTime?
+  uploadedById    Int?
+  uploadedByName  String?
+  validatedAt     DateTime?
+  validatedById   Int?
+  validatedByName String?
+  deletedAt       DateTime?
+  deletedByName   String?
+  createdAt       DateTime     @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, category])
+}
+
+enum NoteType {
+  EVOLUTION
+  OBSERVATION
+}
+
+// Una nota validada ya no se puede cambiar. "sha256" es la huella del contenido al validarla.
+model ClinicalNote {
+  id              Int       @id @default(autoincrement())
+  patientId       Int
+  type            NoteType
+  text            String
+  authorId        Int?
+  authorName      String
+  sha256          String?
+  validatedAt     DateTime?
+  validatedById   Int?
+  validatedByName String?
+  createdAt       DateTime  @default(now())
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@index([patientId, type])
 }

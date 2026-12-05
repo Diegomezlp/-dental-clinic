@@ -33,4 +33,15 @@ const loginIpLimiter = rateLimit({
   message: loginMessage
 });
 
-module.exports = { apiLimiter, loginLimiter, loginIpLimiter };
+// Validar notas y archivos pide la contraseña: 10 intentos fallidos por usuario cada 15 minutos
+const validateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `validar|${req.user ? req.user.id : req.ip}`,
+  message: { error: 'Demasiados intentos con la contraseña. Espera 15 minutos.' }
+});
+
+module.exports = { apiLimiter, loginLimiter, loginIpLimiter, validateLimiter };

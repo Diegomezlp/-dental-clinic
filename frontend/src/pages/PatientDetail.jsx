@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../services/api';
+import AuthImage from '../components/AuthImage';
+import PatientRecords from '../components/PatientRecords';
+import { resizeToJpeg, blobToBase64 } from '../services/images';
 
 const money = (n) => `Q ${Number(n || 0).toFixed(2)}`;
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
@@ -52,6 +55,9 @@ export default function PatientDetail() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  const [photoV, setPhotoV] = useState(0); // cambia al subir una foto nueva, para recargarla
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const role = JSON.parse(localStorage.getItem('user') || '{}').role;
 
   const load = () =>
     api.get(`/patients/${id}/history`)
@@ -81,10 +87,32 @@ export default function PatientDetail() {
   const { patient, appointments, quotes, payments, teeth } = data;
   const years = age(patient.birthDate);
   const done = appointments.filter(a => a.status === 'COMPLETED').length;
+  const initials = `${patient.firstName?.[0] || ''}${patient.lastName?.[0] || ''}`.toUpperCase();
+
+  const changePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    try {
+      const main = await resizeToJpeg(file, 600, 0.85);
+      const thumb = await resizeToJpeg(file, 200, 0.8);
+      await api.put(`/records/${patient.id}/photo`, {
+        data: await blobToBase64(main),
+        thumb: await blobToBase64(thumb)
+      });
+      setPhotoV(Date.now());
+    } catch (err) {
+      alert('No se pudo guardar la foto: ' + (err.response?.data?.error || err.message));
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const tabs = [
     { key: 'data', label: 'Datos y antecedentes' },
     { key: 'visits', label: `Citas (${appointments.length})` },
+    { key: 'records', label: 'Seguimiento y evidencias' },
     quotes && { key: 'quotes', label: `Tratamientos (${quotes.length})` },
     payments && { key: 'payments', label: `Pagos (${payments.length})` },
     teeth && { key: 'teeth', label: `Dientes (${teeth.length})` }
@@ -110,11 +138,27 @@ export default function PatientDetail() {
       <Link to="/patients" className="text-sm text-dental-600 hover:underline">← Pacientes</Link>
 
       <div className="flex flex-wrap items-end justify-between gap-2 mt-2 mb-4">
-        <div>
+        <div className="flex items-center gap-4">
+          <div className="relative shrink-0">
+            <AuthImage key={photoV} path={`/records/${patient.id}/photo?thumb=1&v=${photoV}`} alt=""
+              className="w-20 h-20 rounded-full object-cover border-2 border-dental-100"
+              fallback={
+                <div className="w-20 h-20 rounded-full bg-dental-100 text-dental-700 flex items-center justify-center text-2xl font-bold">
+                  {initials}
+                </div>
+              } />
+            <label title="Cambiar foto"
+              className={`absolute -bottom-1 -right-1 bg-dental-600 text-white rounded-full w-8 h-8 flex items-center justify-center cursor-pointer shadow ${photoBusy ? 'opacity-50 pointer-events-none' : ''}`}>
+              {photoBusy ? '…' : '📷'}
+              <input type="file" accept="image/*" onChange={changePhoto} className="hidden" />
+            </label>
+          </div>
+          <div>
           <h2 className="text-2xl font-bold text-gray-800">{patient.firstName} {patient.lastName}</h2>
           <p className="text-gray-500 text-sm">
             {years !== null ? `${years} años · ` : ''}{patient.phone}{patient.email ? ` · ${patient.email}` : ''}
           </p>
+          </div>
         </div>
         <p className="text-sm text-gray-500">
           Paciente desde {new Date(patient.createdAt).toLocaleDateString('es')} · {done} visita(s) completada(s)
@@ -151,6 +195,8 @@ export default function PatientDetail() {
           </div>
         </form>
       )}
+
+      {tab === 'records' && <PatientRecords patientId={patient.id} role={role} />}
 
       {tab === 'visits' && (
         <div className="bg-white rounded-xl shadow p-6">

@@ -33,7 +33,10 @@ const allowed = (process.env.FRONTEND_URL || '')
   .filter(Boolean);
 app.use(cors({ origin: allowed.length ? allowed : true }));
 
-app.use(express.json({ limit: '100kb' }));
+// Las fotos y documentos (/api/records) traen datos grandes. Esa ruta lee su cuerpo mas abajo,
+// y solo despues de comprobar quien es. Todo lo demas se limita a 100 KB.
+const smallJson = express.json({ limit: '100kb' });
+app.use((req, res, next) => (req.path.startsWith('/api/records') ? next() : smallJson(req, res, next)));
 app.use('/api', apiLimiter);
 app.use(audit);
 
@@ -51,6 +54,8 @@ app.use('/api/finance', auth, auth.access(['ADMIN', 'RECEPTIONIST']), require('.
 app.use('/api/inventory', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/inventory'));
 app.use('/api/users', auth, auth.access(['ADMIN']), require('./routes/users'));
 app.use('/api/clinic', auth, auth.access(ALL), require('./routes/clinic'));
+// Cada ruta de adentro revisa el rol (foto de perfil: todos; evidencias: ADMIN, DENTIST, ASSISTANT)
+app.use('/api/records', auth, auth.access(ALL), express.json({ limit: '15mb' }), require('./routes/records'));
 app.use('/api/followups', auth, auth.access(ALL, ['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/followups'));
 
 // Para un servicio externo que "despierte" la revision diaria (opcional).
