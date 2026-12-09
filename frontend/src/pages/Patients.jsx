@@ -1,6 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
+import { ageInfo } from '../services/age';
+
+// Etiqueta de edad y grupo para la lista
+const AgeBadge = ({ birth }) => {
+  const info = ageInfo(birth);
+  if (!info) return <span className="text-gray-400">—</span>;
+  return (
+    <span className="whitespace-nowrap">
+      {info.text}{' '}
+      <span className={`ml-1 px-2 py-0.5 rounded-full text-xs font-medium ${info.cls}`}>{info.icon} {info.label}</span>
+    </span>
+  );
+};
+
+// Aviso debajo de la fecha de nacimiento, mientras se escribe
+const AgeHint = ({ birth }) => {
+  const info = ageInfo(birth);
+  if (!birth) return null;
+  if (!info) return <p className="text-xs text-red-500 mt-1">La fecha no parece válida.</p>;
+  return <p className="text-xs text-gray-600 mt-1">{info.text} · {info.icon} {info.label}</p>;
+};
 
 const emptyForm = {
   firstName: '', lastName: '', email: '', phone: '',
@@ -74,6 +95,7 @@ export default function Patients() {
                   required={required}
                   className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500"
                 />
+                {key === 'birthDate' && <AgeHint birth={form.birthDate} />}
               </div>
             ))}
             <div className="md:col-span-2">
@@ -112,13 +134,14 @@ export default function Patients() {
             <tr className="text-left text-gray-500 border-b">
               <th className="pb-2">Nombre</th>
               <th className="pb-2">Teléfono</th>
+              <th className="pb-2">Edad</th>
               <th className="pb-2">Correo</th>
               <th className="pb-2">Registrado</th>
             </tr>
           </thead>
           <tbody>
             {patients.length === 0 ? (
-              <tr><td colSpan={4} className="text-center text-gray-400 py-6">Sin pacientes registrados</td></tr>
+              <tr><td colSpan={5} className="text-center text-gray-400 py-6">Sin pacientes registrados</td></tr>
             ) : patients.map((p) => (
               <tr key={p.id} className="border-b last:border-0 hover:bg-gray-50">
                 <td className="py-2 font-medium">
@@ -127,6 +150,7 @@ export default function Patients() {
                   </Link>
                 </td>
                 <td className="py-2">{p.phone}</td>
+                <td className="py-2"><AgeBadge birth={p.birthDate} /></td>
                 <td className="py-2">{p.email || '—'}</td>
                 <td className="py-2">{new Date(p.createdAt).toLocaleDateString('es')}</td>
               </tr>

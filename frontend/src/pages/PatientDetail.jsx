@@ -4,6 +4,7 @@ import api from '../services/api';
 import AuthImage from '../components/AuthImage';
 import PatientRecords from '../components/PatientRecords';
 import { resizeToJpeg, blobToBase64 } from '../services/images';
+import { ageInfo } from '../services/age';
 
 const money = (n) => `Q ${Number(n || 0).toFixed(2)}`;
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
@@ -87,7 +88,7 @@ export default function PatientDetail() {
   if (!data || !form) return <p className="text-gray-400">Cargando...</p>;
 
   const { patient, appointments, quotes, payments, teeth } = data;
-  const years = age(patient.birthDate);
+  const info = ageInfo(patient.birthDate);
   const done = appointments.filter(a => a.status === 'COMPLETED').length;
   const initials = `${patient.firstName?.[0] || ''}${patient.lastName?.[0] || ''}`.toUpperCase();
 
@@ -132,6 +133,12 @@ export default function PatientDetail() {
         <input type={props.type || 'text'} required={props.required} value={form[key]}
           onChange={(e) => setForm({ ...form, [key]: e.target.value })} className={input} />
       )}
+      {key === 'birthDate' && form.birthDate && (() => {
+        const i = ageInfo(form.birthDate);
+        return i
+          ? <p className="text-xs text-gray-600 mt-1">{i.text} · {i.icon} {i.label}</p>
+          : <p className="text-xs text-red-500 mt-1">La fecha no parece válida.</p>;
+      })()}
     </div>
   );
 
@@ -162,8 +169,13 @@ export default function PatientDetail() {
           <div>
           <h2 className="text-2xl font-bold text-gray-800">{patient.firstName} {patient.lastName}</h2>
           <p className="text-gray-500 text-sm">
-            {years !== null ? `${years} años · ` : ''}{patient.phone}{patient.email ? ` · ${patient.email}` : ''}
+            {info ? `${info.text} · ` : ''}{patient.phone}{patient.email ? ` · ${patient.email}` : ''}
           </p>
+          {info && (
+            <span className={`inline-block mt-1 px-3 py-0.5 rounded-full text-xs font-medium ${info.cls}`}>
+              {info.icon} {info.label}
+            </span>
+          )}
           </div>
         </div>
         <p className="text-sm text-gray-500">
