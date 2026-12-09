@@ -102,8 +102,13 @@ model InventoryItem {
   supplierId Int?
   createdAt  DateTime @default(now())
 
+  // Precio al que se le vende al paciente. Vacio = no se vende.
+  salePrice  Float?
+
   supplier  Supplier?       @relation(fields: [supplierId], references: [id])
   movements StockMovement[]
+  quoteItems QuoteItem[]
+  restocks   RestockRequest[]
 }
 
 enum MovementType {
@@ -159,9 +164,12 @@ model Quote {
   patientId Int
   status    QuoteStatus @default(DRAFT)
   notes     String?
+  // Si se hizo durante una cita, aqui queda cual
+  appointmentId Int?
   createdAt DateTime    @default(now())
 
   patient Patient     @relation(fields: [patientId], references: [id])
+  appointment Appointment? @relation(fields: [appointmentId], references: [id])
   items   QuoteItem[]
   payments Payment[]
 }
@@ -169,15 +177,44 @@ model Quote {
 model QuoteItem {
   id          Int     @id @default(autoincrement())
   quoteId     Int
-  treatmentId Int
+  // Una linea es un tratamiento (treatmentId) o un producto que se le vende al paciente (inventoryItemId)
+  treatmentId     Int?
+  inventoryItemId Int?
   tooth       Int?
   quantity    Int     @default(1)
   price       Float
   done        Boolean @default(false)
 
-  quote     Quote     @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  treatment Treatment @relation(fields: [treatmentId], references: [id])
-  followUp  FollowUp?
+  quote         Quote          @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  treatment     Treatment?     @relation(fields: [treatmentId], references: [id])
+  inventoryItem InventoryItem? @relation(fields: [inventoryItemId], references: [id])
+  followUp      FollowUp?
+  restock       RestockRequest?
+}
+
+enum RestockStatus {
+  OPEN
+  ORDERED
+  DONE
+  CANCELLED
+}
+
+// Aviso para pedir un producto que falta para una venta. Uno por linea de presupuesto.
+model RestockRequest {
+  id              Int           @id @default(autoincrement())
+  inventoryItemId Int
+  quoteItemId     Int?          @unique
+  quantity        Int           // cuanto se necesita
+  status          RestockStatus @default(OPEN)
+  notes           String?
+  createdByName   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+  quoteItem     QuoteItem?    @relation(fields: [quoteItemId], references: [id], onDelete: SetNull)
+
+  @@index([status])
 }
 
 enum ToothCondition {
@@ -216,6 +253,7 @@ model Appointment {
 
   patient Patient @relation(fields: [patientId], references: [id])
   dentist User    @relation(fields: [dentistId], references: [id])
+  quotes  Quote[]
 }
 
 enum AppointmentStatus {

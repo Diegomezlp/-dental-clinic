@@ -50,7 +50,7 @@ export default function PrintQuote() {
             <tbody>
               {q.items.map(i => (
                 <tr key={i.id} className="border-b">
-                  <td className="py-2">{i.treatment.name}</td>
+                  <td className="py-2">{i.name}{i.kind === 'PRODUCT' ? ' (producto)' : ''}</td>
                   <td className="py-2">{i.tooth || '—'}</td>
                   <td className="py-2 text-right">{i.quantity}</td>
                   <td className="py-2 text-right">{money(i.price)}</td>

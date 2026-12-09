@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
 import { localToday, toStr, fromStr, addDays, weekStart, monthBounds, addMonths } from '../services/dates';
 
 const today = localToday;
+// Quien puede hacer presupuestos (igual que en el servidor)
+const canQuoteNow = () => ['ADMIN', 'DENTIST', 'RECEPTIONIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
 const emptyForm = { patientId: '', dentistId: '', day: today(), time: '09:00', duration: 30, notes: '' };
 
 const STATUS = {
@@ -157,6 +159,13 @@ export default function Appointments() {
                     <p className="font-medium">{a.patient.firstName} {a.patient.lastName}</p>
                     <p className="text-sm text-gray-500">Dr. {a.dentist.name} · {a.duration} min{a.notes ? ` · ${a.notes}` : ''}</p>
                   </div>
+                  {canQuoteNow() && a.status !== 'CANCELLED' && (
+                    <Link
+                      to={`/quotes?${new URLSearchParams({ new: '1', patientId: a.patient.id, appointmentId: a.id, at: a.date })}`}
+                      className="px-3 py-1 rounded-lg border text-sm text-dental-700 hover:bg-dental-50">
+                      🧾 Hacer presupuesto
+                    </Link>
+                  )}
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.text}</span>
                   <select value={a.status} onChange={(e) => setStatus(a.id, e.target.value)}
                     className="border rounded-lg px-2 py-1 text-sm">

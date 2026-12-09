@@ -62,7 +62,7 @@ async function syncForItem(itemId, done, user) {
     }
 
     const t = item.treatment;
-    if (!t.followUpValue || !t.followUpUnit) return null; // este tratamiento no lleva seguimiento
+    if (!t || !t.followUpValue || !t.followUpUnit) return null; // un producto, o un tratamiento sin seguimiento
 
     const now = new Date();
     const due = addInterval(now, t.followUpValue, t.followUpUnit);

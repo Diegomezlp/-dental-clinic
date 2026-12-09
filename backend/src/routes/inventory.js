@@ -4,6 +4,17 @@ const { PrismaClient } = require('@prisma/client');
 const auth = require('../middleware/auth');
 const prisma = new PrismaClient();
 
+const { resolveCovered } = require('../services/restock');
+
+// Precio de venta al paciente: vacio = no se vende
+function parsePrice(v) {
+  if (v === undefined) return undefined;
+  if (v === null || String(v).trim() === '') return null;
+  const n = parseFloat(v);
+  if (isNaN(n) || n < 0) throw new Error('El precio de venta no es válido');
+  return n;
+}
+
 const toInt = (v, def = 0) => {
   const n = parseInt(v);
   return isNaN(n) ? def : n;
@@ -55,6 +66,7 @@ router.post('/items', auth, async (req, res) => {
     const name = String(req.body.name || '').trim();
     if (!name) return res.status(400).json({ error: 'El nombre es requerido' });
     const stock = Math.max(0, toInt(req.body.stock));
+    const salePrice = parsePrice(req.body.salePrice);
 
     const item = await prisma.$transaction(async (tx) => {
       const created = await tx.inventoryItem.create({
@@ -63,6 +75,7 @@ router.post('/items', auth, async (req, res) => {
           unit: req.body.unit || 'unidad',
           minStock: Math.max(0, toInt(req.body.minStock)),
           supplierId: req.body.supplierId ? toInt(req.body.supplierId) : null,
+          salePrice: salePrice ?? null,
           stock
         },
         include: { supplier: true }
@@ -89,6 +102,8 @@ router.put('/items/:id', auth, async (req, res) => {
     if (req.body.minStock !== undefined) data.minStock = Math.max(0, toInt(req.body.minStock));
     if (req.body.supplierId !== undefined) data.supplierId = req.body.supplierId ? toInt(req.body.supplierId) : null;
     if (req.body.active !== undefined) data.active = Boolean(req.body.active);
+    const salePrice = parsePrice(req.body.salePrice);
+    if (salePrice !== undefined) data.salePrice = salePrice;
     const item = await prisma.inventoryItem.update({
       where: { id: toInt(req.params.id) },
       data,
@@ -147,6 +162,55 @@ router.post('/movements', auth, async (req, res) => {
       });
     });
     res.status(201).json(movement);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// ---------- Pedidos (avisos de productos que faltan para una venta) ----------
+
+const restockInclude = {
+  inventoryItem: { select: { id: true, name: true, unit: true, stock: true, supplier: { select: { name: true, phone: true } } } },
+  quoteItem: {
+    select: { quoteId: true, quote: { select: { patient: { select: { firstName: true, lastName: true } } } } }
+  }
+};
+
+// GET /api/inventory/restock?all=1
+router.get('/restock', auth, async (req, res) => {
+  try {
+    await resolveCovered(); // los que ya tienen existencia se cierran solos
+    const open = await prisma.restockRequest.findMany({
+      where: { status: { in: ['OPEN', 'ORDERED'] } },
+      include: restockInclude,
+      orderBy: { createdAt: 'asc' }
+    });
+    const recent = req.query.all
+      ? await prisma.restockRequest.findMany({
+          where: { status: { in: ['DONE', 'CANCELLED'] } },
+          include: restockInclude,
+          orderBy: { updatedAt: 'desc' },
+          take: 30
+        })
+      : [];
+    res.json({ open, recent });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PUT /api/inventory/restock/:id  { status: OPEN | ORDERED | DONE | CANCELLED }
+router.put('/restock/:id', auth, async (req, res) => {
+  try {
+    if (!['OPEN', 'ORDERED', 'DONE', 'CANCELLED'].includes(req.body.status)) {
+      return res.status(400).json({ error: 'Estado no válido' });
+    }
+    const r = await prisma.restockRequest.update({
+      where: { id: toInt(req.params.id) },
+      data: { status: req.body.status },
+      include: restockInclude
+    });
+    res.json(r);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

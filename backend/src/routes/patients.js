@@ -67,7 +67,7 @@ router.get('/:id/history', auth, async (req, res) => {
       canQuotes
         ? prisma.quote.findMany({
             where: { patientId: id },
-            include: { items: { include: { treatment: true } }, payments: canMoney },
+            include: { items: { include: { treatment: true, inventoryItem: { select: { name: true } } } }, payments: canMoney },
             orderBy: { createdAt: 'desc' }
           })
         : null,

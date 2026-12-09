@@ -2,7 +2,14 @@ import React, { useEffect, useState } from 'react';
 import api from '../services/api';
 
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
-const emptyItem = { name: '', unit: 'unidad', stock: 0, minStock: 5, supplierId: '' };
+const emptyItem = { name: '', unit: 'unidad', stock: 0, minStock: 5, supplierId: '', salePrice: '' };
+const money = (n) => `Q ${Number(n).toFixed(2)}`;
+const ORDER_STATUS = {
+  OPEN: { text: 'Falta pedir', cls: 'bg-red-100 text-red-700' },
+  ORDERED: { text: 'Ya se pidió', cls: 'bg-yellow-100 text-yellow-700' },
+  DONE: { text: 'Resuelto', cls: 'bg-green-100 text-green-700' },
+  CANCELLED: { text: 'Cancelado', cls: 'bg-gray-100 text-gray-600' }
+};
 const emptyMove = { itemId: '', type: 'IN', quantity: '', notes: '' };
 const emptySupplier = { name: '', phone: '', email: '' };
 
@@ -11,6 +18,7 @@ export default function Inventory() {
   const [items, setItems] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [movements, setMovements] = useState([]);
+  const [orders, setOrders] = useState({ open: [], recent: [] });
   const [showItemForm, setShowItemForm] = useState(false);
   const [item, setItem] = useState(emptyItem);
   const [move, setMove] = useState(emptyMove);
@@ -21,8 +29,9 @@ export default function Inventory() {
     Promise.all([
       api.get('/inventory/items'),
       api.get('/inventory/suppliers'),
-      api.get('/inventory/movements')
-    ]).then(([i, s, m]) => { setItems(i.data); setSuppliers(s.data); setMovements(m.data); })
+      api.get('/inventory/movements'),
+      api.get('/inventory/restock?all=1')
+    ]).then(([i, s, m, o]) => { setItems(i.data); setSuppliers(s.data); setMovements(m.data); setOrders(o.data); })
       .catch(console.error);
 
   useEffect(() => { loadAll(); }, []);
@@ -67,6 +76,18 @@ export default function Inventory() {
     run(() => api.put(`/inventory/items/${it.id}`, { minStock: n }));
   };
 
+  const changeSale = (it) => {
+    const v = window.prompt(
+      `Precio de venta de "${it.name}" (Q).\nEs lo que paga el paciente. Déjalo vacío si no se vende.`,
+      it.salePrice ?? ''
+    );
+    if (v === null) return;
+    if (v.trim() !== '' && (isNaN(parseFloat(v)) || parseFloat(v) < 0)) return alert('Precio no válido');
+    run(() => api.put(`/inventory/items/${it.id}`, { salePrice: v.trim() }));
+  };
+
+  const setOrder = (o, status) => run(() => api.put(`/inventory/restock/${o.id}`, { status }));
+
   const toggleActive = (it) => run(() => api.put(`/inventory/items/${it.id}`, { active: !it.active }));
 
   const active = items.filter(i => i.active);
@@ -95,8 +116,21 @@ export default function Inventory() {
         </div>
       )}
 
-      <div className="flex gap-2 mb-6">
+      {orders.open.length > 0 && (
+        <div className="bg-orange-50 border border-orange-200 text-orange-800 rounded-xl p-4 mb-6">
+          <p className="font-semibold mb-1">🛒 Hay que hacer pedidos: {orders.open.length} producto(s) pedido(s) por pacientes</p>
+          <p className="text-sm">
+            {orders.open.map(o => `${o.inventoryItem.name} (faltan ${Math.max(0, o.quantity - o.inventoryItem.stock)})`).join(' · ')}
+          </p>
+          <button onClick={() => setTab('orders')} className="text-sm underline mt-1">Ver pedidos</button>
+        </div>
+      )}
+
+      <div className="flex gap-2 mb-6 overflow-x-auto">
         <button className={tabCls('stock')} onClick={() => setTab('stock')}>Existencias</button>
+        <button className={tabCls('orders')} onClick={() => setTab('orders')}>
+          Pedidos{orders.open.length ? ` (${orders.open.length})` : ''}
+        </button>
         <button className={tabCls('moves')} onClick={() => setTab('moves')}>Entradas y salidas</button>
         <button className={tabCls('suppliers')} onClick={() => setTab('suppliers')}>Proveedores</button>
       </div>
@@ -126,6 +160,13 @@ export default function Inventory() {
                   onChange={(e) => setItem({ ...item, minStock: e.target.value })} className={input} />
               </div>
               <div className="md:col-span-3">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Precio de venta al paciente, Q (opcional)</label>
+                <input type="number" min="0" step="0.01" value={item.salePrice}
+                  onChange={(e) => setItem({ ...item, salePrice: e.target.value })}
+                  placeholder="Solo si se lo vendes al paciente. Ej: 45" className={input} />
+                <p className="text-xs text-gray-400 mt-1">Con precio, el producto sale en Presupuestos y se descuenta del inventario al entregarlo.</p>
+              </div>
+              <div className="md:col-span-3">
                 <label className="block text-sm font-medium text-gray-700 mb-1">Proveedor</label>
                 <select value={item.supplierId} onChange={(e) => setItem({ ...item, supplierId: e.target.value })} className={input}>
                   <option value="">Sin proveedor</option>
@@ -150,12 +191,13 @@ export default function Inventory() {
                 <tr className="text-left text-gray-500 border-b">
                   <th className="pb-2">Insumo</th><th className="pb-2">Proveedor</th>
                   <th className="pb-2 text-right">Existencia</th><th className="pb-2 text-right">Mínimo</th>
+                  <th className="pb-2 text-right">Precio de venta</th>
                   <th className="pb-2">Estado</th><th className="pb-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {items.length === 0 ? (
-                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">Aún no hay insumos.</td></tr>
+                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">Aún no hay insumos.</td></tr>
                 ) : items.map(it => {
                   const isLow = it.stock <= it.minStock;
                   return (
@@ -164,6 +206,7 @@ export default function Inventory() {
                       <td className="py-2">{it.supplier?.name || '—'}</td>
                       <td className="py-2 text-right font-bold">{it.stock} {it.unit}</td>
                       <td className="py-2 text-right">{it.minStock}</td>
+                      <td className="py-2 text-right">{it.salePrice != null ? money(it.salePrice) : <span className="text-gray-400">No se vende</span>}</td>
                       <td className="py-2">
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${
                           isLow ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
@@ -172,6 +215,7 @@ export default function Inventory() {
                       </td>
                       <td className="py-2 text-right space-x-3">
                         <button onClick={() => changeMin(it)} className="text-dental-600 hover:underline">Cambiar mínimo</button>
+                        <button onClick={() => changeSale(it)} className="text-dental-600 hover:underline">Precio de venta</button>
                         <button onClick={() => toggleActive(it)} className="text-gray-500 hover:underline">
                           {it.active ? 'Ocultar' : 'Activar'}
                         </button>
@@ -183,6 +227,80 @@ export default function Inventory() {
             </table>
           </div>
         </>
+      )}
+
+      {tab === 'orders' && (
+        <div className="space-y-6">
+          <p className="text-sm text-gray-500">
+            Aquí salen los productos que un paciente pidió y no alcanzan en el inventario.
+            Cuando registras la entrada del producto, el aviso se cierra solo.
+          </p>
+
+          <div className="bg-white rounded-xl shadow p-6 overflow-x-auto">
+            <h3 className="font-semibold mb-3">Por pedir</h3>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-gray-500 border-b">
+                  <th className="pb-2">Producto</th><th className="pb-2 text-right">Hay</th>
+                  <th className="pb-2 text-right">Se necesitan</th><th className="pb-2">Para</th>
+                  <th className="pb-2">Proveedor</th><th className="pb-2">Estado</th><th className="pb-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.open.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">No hay pedidos pendientes. 🎉</td></tr>
+                ) : orders.open.map(o => {
+                  const s = ORDER_STATUS[o.status];
+                  const patient = o.quoteItem?.quote?.patient;
+                  return (
+                    <tr key={o.id} className="border-b last:border-0 align-top">
+                      <td className="py-2 font-medium">{o.inventoryItem.name}</td>
+                      <td className="py-2 text-right">{o.inventoryItem.stock} {o.inventoryItem.unit}</td>
+                      <td className="py-2 text-right font-bold">{o.quantity}</td>
+                      <td className="py-2">
+                        {patient ? `${patient.firstName} ${patient.lastName}` : '—'}
+                        {o.quoteItem && <span className="text-xs text-gray-400"> · Presupuesto #{o.quoteItem.quoteId}</span>}
+                      </td>
+                      <td className="py-2">
+                        {o.inventoryItem.supplier?.name || '—'}
+                        {o.inventoryItem.supplier?.phone && <span className="block text-xs text-gray-400">{o.inventoryItem.supplier.phone}</span>}
+                      </td>
+                      <td className="py-2"><span className={`px-2 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.text}</span></td>
+                      <td className="py-2 text-right space-x-3 whitespace-nowrap">
+                        {o.status === 'OPEN' && (
+                          <button onClick={() => setOrder(o, 'ORDERED')} className="text-dental-600 hover:underline">Ya lo pedí</button>
+                        )}
+                        <button onClick={() => setOrder(o, 'CANCELLED')} className="text-gray-500 hover:underline">Ya no se necesita</button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {orders.recent.length > 0 && (
+            <div className="bg-white rounded-xl shadow p-6 overflow-x-auto">
+              <h3 className="font-semibold mb-3">Últimos cerrados</h3>
+              <table className="w-full text-sm">
+                <tbody>
+                  {orders.recent.map(o => {
+                    const s = ORDER_STATUS[o.status];
+                    return (
+                      <tr key={o.id} className="border-b last:border-0">
+                        <td className="py-2">{new Date(o.updatedAt).toLocaleDateString('es')}</td>
+                        <td className="py-2 font-medium">{o.inventoryItem.name}</td>
+                        <td className="py-2 text-right">{o.quantity}</td>
+                        <td className="py-2"><span className={`px-2 py-1 rounded-full text-xs font-medium ${s.cls}`}>{s.text}</span></td>
+                        <td className="py-2 text-gray-500">{o.notes}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
 
       {tab === 'moves' && (

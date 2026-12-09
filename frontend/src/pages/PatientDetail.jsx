@@ -269,7 +269,7 @@ export default function PatientDetail() {
                   {q.items.map(i => (
                     <li key={i.id} className="flex justify-between">
                       <span className={i.done ? 'line-through text-gray-400' : ''}>
-                        {i.treatment.name}{i.tooth ? ` (diente ${i.tooth})` : ''} x{i.quantity}
+                        {i.inventoryItem ? '🧴 ' : ''}{i.treatment?.name || i.inventoryItem?.name}{i.tooth ? ` (diente ${i.tooth})` : ''} x{i.quantity}
                       </span>
                       <span>{money(i.price * i.quantity)}</span>
                     </li>

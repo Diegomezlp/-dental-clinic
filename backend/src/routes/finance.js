@@ -98,7 +98,7 @@ router.get('/payments/:id', async (req, res) => {
         patient: true,
         quote: {
           include: {
-            items: { include: { treatment: true }, orderBy: { id: 'asc' } },
+            items: { include: { treatment: true, inventoryItem: { select: { name: true } } }, orderBy: { id: 'asc' } },
             payments: { orderBy: { id: 'asc' } }
           }
         }
@@ -117,7 +117,7 @@ router.get('/payments/:id', async (req, res) => {
         paidUntil,
         balance: Math.round((total - paidUntil) * 100) / 100,
         items: payment.quote.items.map(i => ({
-          name: i.treatment.name,
+          name: i.treatment?.name || i.inventoryItem?.name || 'Producto',
           tooth: i.tooth,
           quantity: i.quantity,
           price: i.price

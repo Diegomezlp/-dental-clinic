@@ -38,6 +38,10 @@ const LINKS = [
     text: 'En un presupuesto, marca la casilla de un tratamiento ya hecho. Si ese tratamiento tiene seguimiento, el sistema calcula la fecha del próximo control.' },
   { from: 'followups', to: 'appointments', title: 'Agendar la cita cierra el seguimiento',
     text: 'El botón "Agendar cita" abre Citas con el paciente ya elegido. Al guardar la cita, el seguimiento se cierra solo. Si cancelas la cita, vuelve a abrirse.' },
+  { from: 'appointments', to: 'quotes', title: 'De la cita al presupuesto',
+    text: 'En una cita, el botón "Hacer presupuesto" abre un presupuesto ya ligado a esa cita y a ese paciente. Ahí agregas lo que se vio, el tratamiento y los productos que se le venden.' },
+  { from: 'quotes', to: 'inventory', title: 'Vender un producto baja el inventario',
+    text: 'Al marcar un producto como entregado, se descuenta del inventario. Si no alcanza, no se descuenta y queda un aviso en Inventario, pestaña Pedidos.' },
   { from: 'quotes', to: 'finance', title: 'Lo aceptado se puede cobrar',
     text: 'Los presupuestos en estado Aceptado o Terminado aparecen en "Por cobrar". Cada cobro baja el saldo. Un borrador no se cobra.' },
   { from: 'patients', to: 'appointments', title: 'La ficha del paciente junta todo',
@@ -50,7 +54,7 @@ const LINKS = [
 
 const NOT_LINKED = [
   ['odontogram', 'quotes', 'El odontograma y los presupuestos no se llenan solos entre sí. Escribe el mismo número de diente en ambos.'],
-  ['inventory', 'treatments', 'El inventario no se descuenta solo al hacer un tratamiento. Registra la salida a mano.'],
+  ['inventory', 'treatments', 'Los insumos que se gastan dentro de un tratamiento no se descuentan solos. Registra la salida a mano. Solo los productos que se venden al paciente se descuentan solos.'],
   ['followups', 'followups', 'WhatsApp y correo todavía no se envían solos. Usa el botón "WhatsApp" de cada seguimiento.']
 ];
 
