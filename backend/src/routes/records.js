@@ -70,7 +70,8 @@ async function passwordOk(req, res) {
 
 async function patientExists(patientId) {
   if (isNaN(patientId)) return false;
-  return Boolean(await prisma.patient.findUnique({ where: { id: patientId }, select: { id: true } }));
+  const p = await prisma.patient.findUnique({ where: { id: patientId }, select: { id: true, deletedAt: true } });
+  return Boolean(p && !p.deletedAt);
 }
 
 // ---------- Espacio usado (solo ADMIN) ----------

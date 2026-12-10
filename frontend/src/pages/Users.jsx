@@ -169,7 +169,8 @@ export default function Users() {
             </tbody>
           </table>
           <p className="text-xs text-gray-400 mt-3">
-            Solo el administrador crea o cambia precios en el catálogo de tratamientos.
+            El administrador y el odontólogo crean y cambian los tratamientos. La recepcionista solo los ve.
+            Solo ellos dos también pueden eliminar pacientes.
           </p>
         </div>
       )}

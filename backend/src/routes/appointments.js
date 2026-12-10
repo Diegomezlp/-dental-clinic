@@ -63,6 +63,7 @@ router.get('/', auth, async (req, res) => {
       if ((b.end - a.start) / (24 * HOUR) > 62) return res.status(400).json({ error: 'El rango es muy largo (máximo 62 días)' });
       where.date = { gte: a.start, lt: b.end };
     }
+    where.patient = { deletedAt: null }; // no se muestran citas de pacientes eliminados
     const appointments = await prisma.appointment.findMany({
       where,
       include,
@@ -102,6 +103,9 @@ router.post('/', auth, async (req, res) => {
     if (isNaN(duration) || duration < 5 || duration > 480) {
       return res.status(400).json({ error: 'La duración debe ser de 5 a 480 minutos' });
     }
+
+    const patient = await prisma.patient.findFirst({ where: { id: patientId, deletedAt: null }, select: { id: true } });
+    if (!patient) return res.status(400).json({ error: 'Paciente no encontrado' });
 
     const conflict = await findConflict({ date, duration, dentistId, patientId });
     if (conflict) return res.status(409).json({ error: conflict });

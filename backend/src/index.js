@@ -48,7 +48,8 @@ app.use('/api/patients', auth, auth.access(ALL), require('./routes/patients'));
 app.use('/api/appointments', auth, auth.access(ALL), require('./routes/appointments'));
 app.use('/api/dashboard', auth, auth.access(ALL), require('./routes/dashboard'));
 app.use('/api/odontogram', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/odontogram'));
-app.use('/api/treatments', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST'], ['ADMIN']), require('./routes/treatments'));
+// Ven: administrador, odontologo y recepcion. Editan precios y seguimientos: administrador y odontologo.
+app.use('/api/treatments', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST'], ['ADMIN', 'DENTIST']), require('./routes/treatments'));
 app.use('/api/quotes', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/quotes'));
 app.use('/api/finance', auth, auth.access(['ADMIN', 'RECEPTIONIST']), require('./routes/finance'));
 app.use('/api/inventory', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/inventory'));

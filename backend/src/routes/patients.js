@@ -30,13 +30,16 @@ router.get('/', auth, async (req, res) => {
   try {
     const { search } = req.query;
     const patients = await prisma.patient.findMany({
-      where: search ? {
-        OR: [
-          { firstName: { contains: search, mode: 'insensitive' } },
-          { lastName: { contains: search, mode: 'insensitive' } },
-          { phone: { contains: search } }
-        ]
-      } : undefined,
+      where: {
+        deletedAt: null,
+        ...(search ? {
+          OR: [
+            { firstName: { contains: search, mode: 'insensitive' } },
+            { lastName: { contains: search, mode: 'insensitive' } },
+            { phone: { contains: search } }
+          ]
+        } : {})
+      },
       orderBy: { createdAt: 'desc' }
     });
     res.json(patients);
@@ -56,7 +59,7 @@ router.get('/:id/history', auth, async (req, res) => {
     const canTeeth = ['ADMIN', 'DENTIST', 'ASSISTANT'].includes(role);
 
     const patient = await prisma.patient.findUnique({ where: { id } });
-    if (!patient) return res.status(404).json({ error: 'Paciente no encontrado' });
+    if (!patient || patient.deletedAt) return res.status(404).json({ error: 'Paciente no encontrado' });
 
     const [appointments, quotes, payments, teeth] = await Promise.all([
       prisma.appointment.findMany({
@@ -100,7 +103,7 @@ router.get('/:id', auth, async (req, res) => {
       where: { id: parseInt(req.params.id) },
       include: { appointments: { include: { dentist: { select: { id: true, name: true } } } } }
     });
-    if (!patient) return res.status(404).json({ error: 'Paciente no encontrado' });
+    if (!patient || patient.deletedAt) return res.status(404).json({ error: 'Paciente no encontrado' });
     res.json(patient);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -130,13 +133,51 @@ router.put('/:id', auth, async (req, res) => {
         return res.status(400).json({ error: 'Nombre, apellido y teléfono no pueden quedar vacíos' });
       }
     }
-    const patient = await prisma.patient.update({
-      where: { id: parseInt(req.params.id) },
+    // No se edita un paciente eliminado
+    const r = await prisma.patient.updateMany({
+      where: { id: parseInt(req.params.id), deletedAt: null },
       data
     });
-    res.json(patient);
+    if (r.count === 0) return res.status(404).json({ error: 'Paciente no encontrado' });
+    res.json(await prisma.patient.findUnique({ where: { id: parseInt(req.params.id) } }));
   } catch (err) {
     fail(res, err);
+  }
+});
+
+// DELETE /api/patients/:id   (solo ADMIN y DENTIST)
+// No borra datos: oculta al paciente. Su historial, presupuestos y pagos se conservan.
+// Se cancelan sus seguimientos pendientes y sus citas futuras para que no queden avisos ni huecos en la agenda.
+router.delete('/:id', auth, async (req, res) => {
+  if (!['ADMIN', 'DENTIST'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'Solo el administrador y el odontólogo pueden eliminar pacientes' });
+  }
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+
+    const out = await prisma.$transaction(async (tx) => {
+      const claim = await tx.patient.updateMany({
+        where: { id, deletedAt: null },
+        data: { deletedAt: new Date(), deletedByName: req.user.name }
+      });
+      if (claim.count === 0) return null;
+
+      const followUps = await tx.followUp.updateMany({
+        where: { patientId: id, status: 'PENDING' },
+        data: { status: 'CANCELLED', notes: 'Paciente eliminado' }
+      });
+      const appointments = await tx.appointment.updateMany({
+        where: { patientId: id, date: { gte: new Date() }, status: { in: ['SCHEDULED', 'CONFIRMED'] } },
+        data: { status: 'CANCELLED' }
+      });
+      return { followUps: followUps.count, appointments: appointments.count };
+    });
+
+    if (!out) return res.status(404).json({ error: 'Paciente no encontrado' });
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
   }
 });
 

@@ -66,6 +66,7 @@ function IntervalPicker({ value, unit, onChange }) {
 }
 
 export default function Treatments() {
+  const canEdit = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
   const [treatments, setTreatments] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -93,8 +94,12 @@ export default function Treatments() {
     if (value === null) return;
     const price = parseFloat(value);
     if (isNaN(price) || price < 0) return alert('Precio no valido');
-    await api.put(`/treatments/${t.id}`, { price });
-    load();
+    try {
+      await api.put(`/treatments/${t.id}`, { price });
+      load();
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
   };
 
   const openEditor = (t) =>
@@ -120,15 +125,25 @@ export default function Treatments() {
   };
 
   const toggle = async (t) => {
-    await api.put(`/treatments/${t.id}`, { active: !t.active });
-    load();
+    try {
+      await api.put(`/treatments/${t.id}`, { active: !t.active });
+      load();
+    } catch (err) {
+      alert('Error: ' + (err.response?.data?.error || err.message));
+    }
   };
 
   return (
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">Catálogo de tratamientos</h2>
 
-      <form onSubmit={add} className="bg-white rounded-xl shadow p-6 mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+      {!canEdit && (
+        <p className="text-sm text-gray-500 bg-gray-50 rounded-lg p-3 mb-6">
+          Puedes ver los precios. Solo el administrador y el odontólogo los cambian.
+        </p>
+      )}
+
+      {canEdit && <form onSubmit={add} className="bg-white rounded-xl shadow p-6 mb-6 grid grid-cols-1 md:grid-cols-3 gap-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -150,7 +165,7 @@ export default function Treatments() {
             {saving ? 'Guardando...' : '+ Agregar tratamiento'}
           </button>
         </div>
-      </form>
+      </form>}
 
       <div className="bg-white rounded-xl shadow p-6">
         <table className="w-full text-sm">
@@ -173,11 +188,15 @@ export default function Treatments() {
                 <td className="py-2">{followUpText(t)}</td>
                 <td className="py-2">{t.active ? 'Activo' : 'Oculto'}</td>
                 <td className="py-2 text-right space-x-3">
-                  <button onClick={() => changePrice(t)} className="text-dental-600 hover:underline">Cambiar precio</button>
-                  <button onClick={() => openEditor(t)} className="text-dental-600 hover:underline">Cambiar seguimiento</button>
-                  <button onClick={() => toggle(t)} className="text-gray-500 hover:underline">
-                    {t.active ? 'Ocultar' : 'Activar'}
-                  </button>
+                  {canEdit && (
+                    <>
+                      <button onClick={() => changePrice(t)} className="text-dental-600 hover:underline">Cambiar precio</button>
+                      <button onClick={() => openEditor(t)} className="text-dental-600 hover:underline">Cambiar seguimiento</button>
+                      <button onClick={() => toggle(t)} className="text-gray-500 hover:underline">
+                        {t.active ? 'Ocultar' : 'Activar'}
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

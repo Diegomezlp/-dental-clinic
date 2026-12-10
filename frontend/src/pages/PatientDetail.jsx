@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../services/api';
 import AuthImage from '../components/AuthImage';
 import PatientRecords from '../components/PatientRecords';
@@ -59,6 +59,10 @@ export default function PatientDetail() {
   const [photoV, setPhotoV] = useState(0); // cambia al subir una foto nueva, para recargarla
   const [photoBusy, setPhotoBusy] = useState(false);
   const [hasPhoto, setHasPhoto] = useState(false);
+  const navigate = useNavigate();
+  const [showDelete, setShowDelete] = useState(false);
+  const [confirmText, setConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [zoom, setZoom] = useState(false); // foto en grande
   const role = JSON.parse(localStorage.getItem('user') || '{}').role;
 
@@ -90,6 +94,23 @@ export default function PatientDetail() {
   const { patient, appointments, quotes, payments, teeth } = data;
   const info = ageInfo(patient.birthDate);
   const done = appointments.filter(a => a.status === 'COMPLETED').length;
+  const canDelete = ['ADMIN', 'DENTIST'].includes(role);
+
+  const removePatient = async () => {
+    setDeleting(true);
+    try {
+      const { data } = await api.delete(`/patients/${patient.id}`);
+      const extra = [
+        data.appointments ? `${data.appointments} cita(s) futura(s) cancelada(s)` : '',
+        data.followUps ? `${data.followUps} seguimiento(s) cancelado(s)` : ''
+      ].filter(Boolean).join(' y ');
+      alert(`Paciente eliminado.${extra ? ' Se cancelaron: ' + extra + '.' : ''}`);
+      navigate('/patients');
+    } catch (err) {
+      alert(err.response?.data?.error || err.message);
+      setDeleting(false);
+    }
+  };
   const initials = `${patient.firstName?.[0] || ''}${patient.lastName?.[0] || ''}`.toUpperCase();
 
   const changePhoto = async (e) => {
@@ -194,6 +215,7 @@ export default function PatientDetail() {
       </div>
 
       {tab === 'data' && (
+        <>
         <form onSubmit={save} className="bg-white rounded-xl shadow p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
           {field('firstName', 'Nombre', { required: true })}
           {field('lastName', 'Apellido', { required: true })}
@@ -212,6 +234,42 @@ export default function PatientDetail() {
             {saved && <span className="text-green-600 text-sm">✓ Guardado</span>}
           </div>
         </form>
+
+        {canDelete && (
+          <div className="mt-6 border border-red-200 bg-red-50 rounded-xl p-5">
+            <h3 className="font-semibold text-red-700">Eliminar paciente</h3>
+            <p className="text-sm text-red-700 mt-1">
+              El paciente deja de verse en el sistema. Sus citas futuras y seguimientos pendientes se cancelan.
+              Su historial, presupuestos y pagos se conservan.
+            </p>
+            <button onClick={() => { setConfirmText(''); setShowDelete(true); }}
+              className="mt-3 px-4 py-2 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-100">
+              🗑️ Eliminar paciente
+            </button>
+          </div>
+        )}
+        </>
+      )}
+
+      {showDelete && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" onClick={() => setShowDelete(false)}>
+          <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold text-red-700 mb-1">¿Eliminar a {patient.firstName} {patient.lastName}?</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              Dejará de salir en Pacientes y en las citas. Sus citas futuras y seguimientos pendientes se cancelan.
+              Si debe dinero, esa deuda sigue en Finanzas.
+            </p>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Para confirmar, escribe ELIMINAR</label>
+            <input autoFocus value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className={input} />
+            <div className="flex gap-3 mt-5">
+              <button onClick={removePatient} disabled={deleting || confirmText.trim().toUpperCase() !== 'ELIMINAR'}
+                className="bg-red-600 text-white px-5 py-2 rounded-lg hover:bg-red-700 disabled:opacity-40">
+                {deleting ? 'Eliminando...' : 'Sí, eliminar'}
+              </button>
+              <button onClick={() => setShowDelete(false)} className="px-5 py-2 rounded-lg border hover:bg-gray-50">Cancelar</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {zoom && (

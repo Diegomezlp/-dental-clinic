@@ -13,11 +13,11 @@ router.get('/stats', auth, async (req, res) => {
 
     const [todayAppointments, totalPatients, completedToday, followUps] = await Promise.all([
       prisma.appointment.count({
-        where: { date: { gte: today, lt: tomorrow }, status: { not: 'CANCELLED' } }
+        where: { date: { gte: today, lt: tomorrow }, status: { not: 'CANCELLED' }, patient: { deletedAt: null } }
       }),
-      prisma.patient.count(),
+      prisma.patient.count({ where: { deletedAt: null } }),
       prisma.appointment.count({
-        where: { date: { gte: today, lt: tomorrow }, status: 'COMPLETED' }
+        where: { date: { gte: today, lt: tomorrow }, status: 'COMPLETED', patient: { deletedAt: null } }
       }),
       counts()
     ]);
