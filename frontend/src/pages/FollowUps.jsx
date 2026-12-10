@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { localToday } from '../services/dates';
+import SearchBox from '../components/SearchBox';
+import { matches } from '../services/search';
 
 const KIND = { BEFORE_7: 'Aviso 7 días antes', BEFORE_1: 'Aviso 1 día antes', DUE: 'Aviso del día del control' };
 const CHANNEL = { APP: 'Sistema', EMAIL: 'Correo', WHATSAPP: 'WhatsApp' };
@@ -209,6 +211,7 @@ export default function FollowUps() {
   const [notice, setNotice] = useState(null);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [term, setTerm] = useState('');
 
   const say = (text) => {
     setNotice(text);
@@ -290,6 +293,13 @@ export default function FollowUps() {
     all: 'Aún no hay seguimientos. Se crean al marcar un tratamiento como realizado en Presupuestos.'
   };
 
+  const fuMatch = (f) => matches(term, f.patient.firstName, f.patient.lastName, f.patient.phone, f.treatment.name, f.dentist?.name);
+  const shownList = list.filter(fuMatch);
+  const shownClosed = history ? history.closed.filter(fuMatch) : [];
+  const shownAlerts = history
+    ? history.alerts.filter(a => matches(term, a.followUp.patient.firstName, a.followUp.patient.lastName, a.followUp.treatment.name, KIND[a.kind], CHANNEL[a.channel]))
+    : [];
+
   const cardProps = { canWrite, editing, setEditing, onSaveDate: saveDate, onAttend: (f) => setAttendFor({ f, notes: '' }), onCancel: cancel };
 
   return (
@@ -325,6 +335,10 @@ export default function FollowUps() {
         </div>
       </div>
 
+      <SearchBox value={term} onChange={setTerm} className="mb-4 max-w-md"
+        count={tab === 'history' ? shownClosed.length : shownList.length}
+        placeholder="Buscar por paciente, tratamiento u odontólogo..." />
+
       <div className="flex gap-2 mb-6 overflow-x-auto">
         <button className={tabCls('overdue')} onClick={() => setTab('overdue')}>Vencidos</button>
         <button className={tabCls('upcoming')} onClick={() => setTab('upcoming')}>Próximos</button>
@@ -335,9 +349,9 @@ export default function FollowUps() {
 
       {tab !== 'history' && (
         <div className="space-y-4">
-          {list.length === 0
-            ? <div className="bg-white rounded-xl shadow p-8 text-center text-gray-400">{empty[tab]}</div>
-            : list.map(f => <FollowUpCard key={f.id} f={f} {...cardProps} />)}
+          {shownList.length === 0
+            ? <div className="bg-white rounded-xl shadow p-8 text-center text-gray-400">{term ? 'Ningún seguimiento coincide.' : empty[tab]}</div>
+            : shownList.map(f => <FollowUpCard key={f.id} f={f} {...cardProps} />)}
         </div>
       )}
 
@@ -346,9 +360,9 @@ export default function FollowUps() {
           <div>
             <h3 className="font-semibold mb-3">Seguimientos cerrados</h3>
             <div className="space-y-4">
-              {history.closed.length === 0
-                ? <div className="bg-white rounded-xl shadow p-8 text-center text-gray-400">Aún no hay seguimientos cerrados.</div>
-                : history.closed.map(f => <FollowUpCard key={f.id} f={f} readOnly {...cardProps} />)}
+              {shownClosed.length === 0
+                ? <div className="bg-white rounded-xl shadow p-8 text-center text-gray-400">{term ? 'Ninguno coincide.' : 'Aún no hay seguimientos cerrados.'}</div>
+                : shownClosed.map(f => <FollowUpCard key={f.id} f={f} readOnly {...cardProps} />)}
             </div>
           </div>
 
@@ -362,9 +376,9 @@ export default function FollowUps() {
                 </tr>
               </thead>
               <tbody>
-                {history.alerts.length === 0 ? (
-                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">Aún no hay avisos.</td></tr>
-                ) : history.alerts.map(a => {
+                {shownAlerts.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">{term ? 'Ningún aviso coincide.' : 'Aún no hay avisos.'}</td></tr>
+                ) : shownAlerts.map(a => {
                   const s = ALERT_STATUS[a.status];
                   return (
                     <tr key={a.id} className="border-b last:border-0">

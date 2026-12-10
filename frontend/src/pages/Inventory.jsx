@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import { matches } from '../services/search';
 
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
 const emptyItem = { name: '', unit: 'unidad', stock: 0, minStock: 5, supplierId: '', salePrice: '' };
@@ -19,6 +21,8 @@ export default function Inventory() {
   const [suppliers, setSuppliers] = useState([]);
   const [movements, setMovements] = useState([]);
   const [orders, setOrders] = useState({ open: [], recent: [] });
+  const [term, setTerm] = useState('');
+  useEffect(() => { setTerm(''); }, [tab]); // al cambiar de pestaña se limpia la búsqueda
   const [showItemForm, setShowItemForm] = useState(false);
   const [item, setItem] = useState(emptyItem);
   const [move, setMove] = useState(emptyMove);
@@ -95,6 +99,15 @@ export default function Inventory() {
   const tabCls = (t) =>
     `px-4 py-2 rounded-lg ${tab === t ? 'bg-dental-600 text-white' : 'bg-white text-gray-600 hover:bg-dental-50'}`;
 
+  const shownItems = items.filter(i => matches(term, i.name, i.unit, i.supplier?.name));
+  const shownOrders = orders.open.filter(o => {
+    const p = o.quoteItem?.quote?.patient;
+    return matches(term, o.inventoryItem.name, p?.firstName, p?.lastName, o.inventoryItem.supplier?.name);
+  });
+  const shownMoves = movements.filter(m => matches(term, m.item.name, m.notes, m.type === 'IN' ? 'entrada' : 'salida'));
+  const shownSuppliers = suppliers.filter(s => matches(term, s.name, s.phone, s.email));
+  const shownCount = { stock: shownItems, orders: shownOrders, moves: shownMoves, suppliers: shownSuppliers }[tab].length;
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -134,6 +147,14 @@ export default function Inventory() {
         <button className={tabCls('moves')} onClick={() => setTab('moves')}>Entradas y salidas</button>
         <button className={tabCls('suppliers')} onClick={() => setTab('suppliers')}>Proveedores</button>
       </div>
+
+      <SearchBox value={term} onChange={setTerm} count={shownCount} className="mb-6 max-w-md"
+        placeholder={{
+          stock: 'Buscar insumo o proveedor...',
+          orders: 'Buscar pedido por producto, paciente o proveedor...',
+          moves: 'Buscar movimiento por insumo o nota...',
+          suppliers: 'Buscar proveedor...'
+        }[tab]} />
 
       {tab === 'stock' && (
         <>
@@ -196,9 +217,9 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody>
-                {items.length === 0 ? (
-                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">Aún no hay insumos.</td></tr>
-                ) : items.map(it => {
+                {shownItems.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">{term ? 'Ningún insumo coincide.' : 'Aún no hay insumos.'}</td></tr>
+                ) : shownItems.map(it => {
                   const isLow = it.stock <= it.minStock;
                   return (
                     <tr key={it.id} className={`border-b last:border-0 ${it.active ? '' : 'opacity-50'}`}>
@@ -247,9 +268,9 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody>
-                {orders.open.length === 0 ? (
-                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">No hay pedidos pendientes. 🎉</td></tr>
-                ) : orders.open.map(o => {
+                {shownOrders.length === 0 ? (
+                  <tr><td colSpan={7} className="text-center text-gray-400 py-6">{term ? 'Ningún pedido coincide.' : 'No hay pedidos pendientes. 🎉'}</td></tr>
+                ) : shownOrders.map(o => {
                   const s = ORDER_STATUS[o.status];
                   const patient = o.quoteItem?.quote?.patient;
                   return (
@@ -344,9 +365,9 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody>
-                {movements.length === 0 ? (
-                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">Sin movimientos.</td></tr>
-                ) : movements.map(m => (
+                {shownMoves.length === 0 ? (
+                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">{term ? 'Ningún movimiento coincide.' : 'Sin movimientos.'}</td></tr>
+                ) : shownMoves.map(m => (
                   <tr key={m.id} className="border-b last:border-0">
                     <td className="py-2">{new Date(m.createdAt).toLocaleString('es')}</td>
                     <td className="py-2">{m.item.name}</td>
@@ -395,9 +416,9 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody>
-                {suppliers.length === 0 ? (
-                  <tr><td colSpan={3} className="text-center text-gray-400 py-6">Sin proveedores.</td></tr>
-                ) : suppliers.map(s => (
+                {shownSuppliers.length === 0 ? (
+                  <tr><td colSpan={3} className="text-center text-gray-400 py-6">{term ? 'Ningún proveedor coincide.' : 'Sin proveedores.'}</td></tr>
+                ) : shownSuppliers.map(s => (
                   <tr key={s.id} className="border-b last:border-0">
                     <td className="py-2 font-medium">{s.name}</td>
                     <td className="py-2">{s.phone || '—'}</td>

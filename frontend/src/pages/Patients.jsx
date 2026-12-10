@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import { ageInfo } from '../services/age';
+import { matches } from '../services/search';
+import SearchBox from '../components/SearchBox';
 
 // Etiqueta de edad y grupo para la lista
 const AgeBadge = ({ birth }) => {
@@ -28,28 +30,29 @@ const emptyForm = {
   birthDate: '', address: '', allergies: '', medications: '', medicalNotes: ''
 };
 
+const inputCls = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
+
 export default function Patients() {
+  const canRestore = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
+  const [view, setView] = useState('active'); // active | deleted
   const [patients, setPatients] = useState([]);
+  const [deleted, setDeleted] = useState([]);
   const [search, setSearch] = useState('');
+  const [searchDeleted, setSearchDeleted] = useState('');
+  const [notice, setNotice] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
-  const canRestore = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
-  const [showDeleted, setShowDeleted] = useState(false);
-  const [deleted, setDeleted] = useState([]);
-  const [notice, setNotice] = useState('');
-
-  const load = async (q = '') => {
-    const { data } = await api.get(`/patients${q ? `?search=${q}` : ''}`);
-    setPatients(data);
-  };
-
-  const loadDeleted = () =>
-    api.get('/patients/deleted').then(r => setDeleted(r.data)).catch(console.error);
+  const load = () => api.get('/patients').then(r => setPatients(r.data)).catch(console.error);
+  const loadDeleted = () => api.get('/patients/deleted').then(r => setDeleted(r.data)).catch(console.error);
 
   useEffect(() => { load(); }, []);
   useEffect(() => { if (canRestore) loadDeleted(); }, []);
+
+  // La busqueda no distingue tildes ni mayusculas. Busca en nombre, telefono y correo.
+  const shown = patients.filter(p => matches(search, p.firstName, p.lastName, p.phone, p.email));
+  const shownDeleted = deleted.filter(p => matches(searchDeleted, p.firstName, p.lastName, p.phone, p.email, p.deletedByName));
 
   const restore = async (p) => {
     if (!window.confirm(`¿Recuperar a ${p.firstName} ${p.lastName}?\nVuelve con todo su historial.`)) return;
@@ -60,16 +63,11 @@ export default function Patients() {
         (data.followUps ? ` Se reabrieron ${data.followUps} seguimiento(s).` : '') +
         ' Sus citas canceladas no vuelven: agéndalas de nuevo.'
       );
-      load(search);
+      load();
       loadDeleted();
     } catch (err) {
       alert(err.response?.data?.error || err.message);
     }
-  };
-
-  const handleSearch = (e) => {
-    setSearch(e.target.value);
-    load(e.target.value);
   };
 
   const handleSubmit = async (e) => {
@@ -79,27 +77,46 @@ export default function Patients() {
       await api.post('/patients', form);
       setShowForm(false);
       setForm(emptyForm);
-      load(search);
+      load();
     } catch (err) {
-      alert('Error al guardar: ' + err.response?.data?.error);
+      alert('Error al guardar: ' + (err.response?.data?.error || err.message));
     } finally {
       setSaving(false);
     }
   };
+
+  const tabCls = (t) =>
+    `px-4 py-2 rounded-lg whitespace-nowrap ${view === t ? 'bg-dental-600 text-white' : 'bg-white text-gray-600 hover:bg-dental-50'}`;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-2xl font-bold text-gray-800">Pacientes</h2>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={() => { setView('active'); setShowForm(!showForm); }}
           className="bg-dental-600 text-white px-4 py-2 rounded-lg hover:bg-dental-700"
         >
           + Nuevo paciente
         </button>
       </div>
 
-      {showForm && (
+      {canRestore && (
+        <div className="flex gap-2 mb-6">
+          <button className={tabCls('active')} onClick={() => setView('active')}>Pacientes ({patients.length})</button>
+          <button className={tabCls('deleted')} onClick={() => { setView('deleted'); loadDeleted(); }}>
+            🗑️ Eliminados ({deleted.length})
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-4 mb-6 flex justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')} className="text-green-700">✕</button>
+        </div>
+      )}
+
+      {showForm && view === 'active' && (
         <div className="bg-white rounded-xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">Registrar paciente</h3>
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -118,7 +135,7 @@ export default function Patients() {
                   value={form[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                   required={required}
-                  className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500"
+                  className={inputCls}
                 />
                 {key === 'birthDate' && <AgeHint birth={form.birthDate} />}
               </div>
@@ -128,7 +145,7 @@ export default function Patients() {
               <textarea
                 value={form.allergies}
                 onChange={(e) => setForm({ ...form, allergies: e.target.value })}
-                className="w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500"
+                className={inputCls}
                 rows={2}
               />
             </div>
@@ -146,87 +163,76 @@ export default function Patients() {
         </div>
       )}
 
-      {notice && (
-        <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-4 mb-6 flex justify-between gap-3">
-          <span>{notice}</span>
-          <button onClick={() => setNotice('')} className="text-green-700">✕</button>
+      {view === 'active' && (
+        <div className="bg-white rounded-xl shadow p-6">
+          <SearchBox value={search} onChange={setSearch} count={shown.length} className="mb-4"
+            placeholder="Buscar por nombre, teléfono o correo..." />
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500 border-b">
+                <th className="pb-2">Nombre</th>
+                <th className="pb-2">Teléfono</th>
+                <th className="pb-2">Edad</th>
+                <th className="pb-2">Correo</th>
+                <th className="pb-2">Registrado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.length === 0 ? (
+                <tr><td colSpan={5} className="text-center text-gray-400 py-6">
+                  {search ? 'Ningún paciente coincide con la búsqueda' : 'Sin pacientes registrados'}
+                </td></tr>
+              ) : shown.map((p) => (
+                <tr key={p.id} className="border-b last:border-0 hover:bg-gray-50">
+                  <td className="py-2 font-medium">
+                    <Link to={`/patients/${p.id}`} className="text-dental-700 hover:underline">
+                      {p.firstName} {p.lastName}
+                    </Link>
+                  </td>
+                  <td className="py-2">{p.phone}</td>
+                  <td className="py-2"><AgeBadge birth={p.birthDate} /></td>
+                  <td className="py-2">{p.email || '—'}</td>
+                  <td className="py-2">{new Date(p.createdAt).toLocaleDateString('es')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
-      <div className="bg-white rounded-xl shadow p-6">
-        <input
-          type="text"
-          placeholder="Buscar por nombre o teléfono..."
-          value={search}
-          onChange={handleSearch}
-          className="w-full border rounded-lg px-3 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-dental-500"
-        />
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-gray-500 border-b">
-              <th className="pb-2">Nombre</th>
-              <th className="pb-2">Teléfono</th>
-              <th className="pb-2">Edad</th>
-              <th className="pb-2">Correo</th>
-              <th className="pb-2">Registrado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {patients.length === 0 ? (
-              <tr><td colSpan={5} className="text-center text-gray-400 py-6">Sin pacientes registrados</td></tr>
-            ) : patients.map((p) => (
-              <tr key={p.id} className="border-b last:border-0 hover:bg-gray-50">
-                <td className="py-2 font-medium">
-                  <Link to={`/patients/${p.id}`} className="text-dental-700 hover:underline">
-                    {p.firstName} {p.lastName}
-                  </Link>
-                </td>
-                <td className="py-2">{p.phone}</td>
-                <td className="py-2"><AgeBadge birth={p.birthDate} /></td>
-                <td className="py-2">{p.email || '—'}</td>
-                <td className="py-2">{new Date(p.createdAt).toLocaleDateString('es')}</td>
+      {view === 'deleted' && canRestore && (
+        <div className="bg-white rounded-xl shadow p-6">
+          <p className="text-sm text-gray-500 mb-4">
+            Estos pacientes no salen en el resto del sistema. Su historial, presupuestos y pagos se conservan.
+            Al recuperarlos vuelven con todo.
+          </p>
+          <SearchBox value={searchDeleted} onChange={setSearchDeleted} count={shownDeleted.length} className="mb-4"
+            placeholder="Buscar entre los eliminados..." />
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-gray-500 border-b">
+                <th className="pb-2">Nombre</th><th className="pb-2">Teléfono</th>
+                <th className="pb-2">Eliminado</th><th className="pb-2">Por</th><th className="pb-2"></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {canRestore && (
-        <div className="mt-6">
-          <button onClick={() => { setShowDeleted(!showDeleted); loadDeleted(); }}
-            className="text-sm text-gray-600 hover:underline">
-            🗑️ Pacientes eliminados ({deleted.length}) {showDeleted ? '▲' : '▼'}
-          </button>
-
-          {showDeleted && (
-            <div className="bg-white rounded-xl shadow p-6 mt-3">
-              {deleted.length === 0 ? (
-                <p className="text-gray-400 text-center py-4">No hay pacientes eliminados.</p>
-              ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-gray-500 border-b">
-                      <th className="pb-2">Nombre</th><th className="pb-2">Teléfono</th>
-                      <th className="pb-2">Eliminado</th><th className="pb-2">Por</th><th className="pb-2"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {deleted.map(p => (
-                      <tr key={p.id} className="border-b last:border-0">
-                        <td className="py-2 font-medium">{p.firstName} {p.lastName}</td>
-                        <td className="py-2">{p.phone}</td>
-                        <td className="py-2">{new Date(p.deletedAt).toLocaleDateString('es')}</td>
-                        <td className="py-2">{p.deletedByName || '—'}</td>
-                        <td className="py-2 text-right">
-                          <button onClick={() => restore(p)} className="text-dental-600 hover:underline">♻️ Recuperar</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          )}
+            </thead>
+            <tbody>
+              {shownDeleted.length === 0 ? (
+                <tr><td colSpan={5} className="text-center text-gray-400 py-6">
+                  {searchDeleted ? 'Ningún paciente eliminado coincide' : 'No hay pacientes eliminados.'}
+                </td></tr>
+              ) : shownDeleted.map(p => (
+                <tr key={p.id} className="border-b last:border-0">
+                  <td className="py-2 font-medium">{p.firstName} {p.lastName}</td>
+                  <td className="py-2">{p.phone}</td>
+                  <td className="py-2">{new Date(p.deletedAt).toLocaleDateString('es')}</td>
+                  <td className="py-2">{p.deletedByName || '—'}</td>
+                  <td className="py-2 text-right">
+                    <button onClick={() => restore(p)} className="text-dental-600 hover:underline whitespace-nowrap">♻️ Recuperar</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

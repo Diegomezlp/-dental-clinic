@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import PatientSelect from '../components/PatientSelect';
+import { matches } from '../services/search';
 
 const STATUS = {
   DRAFT:     { text: 'Borrador',  cls: 'bg-gray-100 text-gray-700' },
@@ -31,6 +34,7 @@ export default function Quotes() {
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState([newTreatment()]);
   const [saving, setSaving] = useState(false);
+  const [term, setTerm] = useState('');
 
   const load = () =>
     api.get(`/quotes${filter ? `?patientId=${filter}` : ''}`)
@@ -116,6 +120,10 @@ export default function Quotes() {
 
   const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
 
+  const shownQuotes = quotes.filter(x =>
+    matches(term, `#${x.id}`, x.id, x.patient.firstName, x.patient.lastName, x.notes, STATUS[x.status].text,
+      x.items.map(i => i.name).join(' ')));
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -146,11 +154,8 @@ export default function Quotes() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Paciente</label>
-              <select required value={patientId} disabled={Boolean(appointmentId)}
-                onChange={(e) => setPatientId(e.target.value)} className={`${input} disabled:bg-gray-50`}>
-                <option value="">Elige un paciente</option>
-                {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
-              </select>
+              <PatientSelect required patients={patients} value={patientId} disabled={Boolean(appointmentId)}
+                onChange={setPatientId} className={input} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Notas</label>
@@ -230,10 +235,15 @@ export default function Quotes() {
         </form>
       )}
 
+      <SearchBox value={term} onChange={setTerm} count={shownQuotes.length} className="mb-4 max-w-md"
+        placeholder="Buscar por paciente, número, tratamiento o producto..." />
+
       <div className="space-y-4">
-        {quotes.length === 0 ? (
-          <div className="bg-white rounded-xl shadow p-6 text-center text-gray-400">No hay presupuestos.</div>
-        ) : quotes.map(q => {
+        {shownQuotes.length === 0 ? (
+          <div className="bg-white rounded-xl shadow p-6 text-center text-gray-400">
+            {term ? 'Ningún presupuesto coincide con la búsqueda.' : 'No hay presupuestos.'}
+          </div>
+        ) : shownQuotes.map(q => {
           const done = q.items.filter(i => i.done).length;
           return (
             <div key={q.id} className="bg-white rounded-xl shadow p-6">

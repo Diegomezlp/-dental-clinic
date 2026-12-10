@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import { matches } from '../services/search';
 
 const ROLES = {
   ADMIN: 'Administrador',
@@ -26,6 +28,8 @@ export default function Users() {
   const [form, setForm] = useState(empty);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [term, setTerm] = useState('');
+  useEffect(() => { setTerm(''); }, [tab]); // al cambiar de pestaña se limpia la búsqueda
 
   const load = () =>
     Promise.all([api.get('/users'), api.get('/users/audit')])
@@ -61,6 +65,9 @@ export default function Users() {
   const tabCls = (t) =>
     `px-4 py-2 rounded-lg ${tab === t ? 'bg-dental-600 text-white' : 'bg-white text-gray-600 hover:bg-dental-50'}`;
 
+  const shownUsers = users.filter(u => matches(term, u.name, u.email, ROLES[u.role], u.active ? 'activo' : 'desactivado'));
+  const shownLogs = logs.filter(l => matches(term, l.userName, ROLES[l.role], l.action, l.entity));
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -78,6 +85,12 @@ export default function Users() {
         <button className={tabCls('roles')} onClick={() => setTab('roles')}>Qué puede hacer cada rol</button>
         <button className={tabCls('audit')} onClick={() => setTab('audit')}>Auditoría</button>
       </div>
+
+      {tab !== 'roles' && (
+        <SearchBox value={term} onChange={setTerm} className="mb-6 max-w-md"
+          count={tab === 'users' ? shownUsers.length : shownLogs.length}
+          placeholder={tab === 'users' ? 'Buscar usuario por nombre, correo o rol...' : 'Buscar por usuario, acción o módulo...'} />
+      )}
 
       {tab === 'users' && (
         <>
@@ -123,7 +136,10 @@ export default function Users() {
                 </tr>
               </thead>
               <tbody>
-                {users.map(u => {
+                {shownUsers.length === 0 && (
+                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">Ningún usuario coincide.</td></tr>
+                )}
+                {shownUsers.map(u => {
                   const self = u.id === me.id;
                   return (
                     <tr key={u.id} className={`border-b last:border-0 ${u.active ? '' : 'opacity-50'}`}>
@@ -185,9 +201,9 @@ export default function Users() {
               </tr>
             </thead>
             <tbody>
-              {logs.length === 0 ? (
-                <tr><td colSpan={4} className="text-center text-gray-400 py-6">Sin registros.</td></tr>
-              ) : logs.map(l => (
+              {shownLogs.length === 0 ? (
+                <tr><td colSpan={4} className="text-center text-gray-400 py-6">{term ? 'Ningún registro coincide.' : 'Sin registros.'}</td></tr>
+              ) : shownLogs.map(l => (
                 <tr key={l.id} className="border-b last:border-0">
                   <td className="py-2">{new Date(l.createdAt).toLocaleString('es')}</td>
                   <td className="py-2">{l.userName} <span className="text-gray-400">({ROLES[l.role] || l.role})</span></td>

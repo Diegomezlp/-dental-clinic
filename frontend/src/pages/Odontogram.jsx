@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import PatientSelect from '../components/PatientSelect';
 
 // Numeracion FDI. En pantalla: lado derecho del paciente = izquierda de la imagen.
 const UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
@@ -149,10 +150,7 @@ export default function Odontogram() {
 
       <div className="bg-white rounded-xl shadow p-6 mb-6">
         <label className="block text-sm font-medium text-gray-700 mb-1">Paciente</label>
-        <select value={patientId} onChange={(e) => setPatientId(e.target.value)} className={input}>
-          <option value="">Elige un paciente</option>
-          {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
-        </select>
+        <PatientSelect patients={patients} value={patientId} onChange={setPatientId} className={input} />
       </div>
 
       {patientId && (

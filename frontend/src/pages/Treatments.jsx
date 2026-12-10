@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import { matches } from '../services/search';
 
 const UNITS = { DAY: 'días', WEEK: 'semanas', MONTH: 'meses' };
 const UNIT_ONE = { DAY: 'día', WEEK: 'semana', MONTH: 'mes' };
@@ -68,6 +70,7 @@ function IntervalPicker({ value, unit, onChange }) {
 export default function Treatments() {
   const canEdit = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
   const [treatments, setTreatments] = useState([]);
+  const [term, setTerm] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [editor, setEditor] = useState(null); // { t, value, unit }
@@ -133,6 +136,8 @@ export default function Treatments() {
     }
   };
 
+  const shown = treatments.filter(t => matches(term, t.name, followUpText(t)));
+
   return (
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">Catálogo de tratamientos</h2>
@@ -167,6 +172,9 @@ export default function Treatments() {
         </div>
       </form>}
 
+      <SearchBox value={term} onChange={setTerm} count={shown.length} className="mb-4 max-w-md"
+        placeholder="Buscar tratamiento..." />
+
       <div className="bg-white rounded-xl shadow p-6">
         <table className="w-full text-sm">
           <thead>
@@ -179,9 +187,11 @@ export default function Treatments() {
             </tr>
           </thead>
           <tbody>
-            {treatments.length === 0 ? (
-              <tr><td colSpan={5} className="text-center text-gray-400 py-6">Aún no hay tratamientos.</td></tr>
-            ) : treatments.map(t => (
+            {shown.length === 0 ? (
+              <tr><td colSpan={5} className="text-center text-gray-400 py-6">
+                {term ? 'Ningún tratamiento coincide.' : 'Aún no hay tratamientos.'}
+              </td></tr>
+            ) : shown.map(t => (
               <tr key={t.id} className={`border-b last:border-0 ${t.active ? '' : 'opacity-50'}`}>
                 <td className="py-2 font-medium">{t.name}</td>
                 <td className="py-2">Q {t.price.toFixed(2)}</td>

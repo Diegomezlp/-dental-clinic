@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import PatientSelect from '../components/PatientSelect';
+import { matches } from '../services/search';
 
 const money = (n) => `Q ${Number(n || 0).toFixed(2)}`;
 const METHODS = { CASH: 'Efectivo', CARD: 'Tarjeta', TRANSFER: 'Transferencia' };
@@ -24,6 +27,8 @@ export default function Finance() {
   const [pay, setPay] = useState({ patientId: '', quoteId: '', amount: '', method: 'CASH', notes: '' });
   const [exp, setExp] = useState({ description: '', category: 'Insumos', amount: '' });
   const [saving, setSaving] = useState(false);
+  const [term, setTerm] = useState('');
+  useEffect(() => { setTerm(''); }, [tab]); // al cambiar de pestaña se limpia la búsqueda
 
   const loadAll = () =>
     Promise.all([
@@ -69,6 +74,11 @@ export default function Finance() {
   const tabCls = (t) =>
     `px-4 py-2 rounded-lg ${tab === t ? 'bg-dental-600 text-white' : 'bg-white text-gray-600 hover:bg-dental-50'}`;
 
+  const shownPayments = payments.filter(p =>
+    matches(term, p.patient.firstName, p.patient.lastName, p.quoteId ? `#${p.quoteId}` : '', METHODS[p.method]));
+  const shownRec = receivables.filter(r => matches(term, r.patient, `#${r.quoteId}`));
+  const shownExp = expenses.filter(x => matches(term, x.description, x.category));
+
   return (
     <div>
       <h2 className="text-2xl font-bold text-gray-800 mb-6">Finanzas</h2>
@@ -87,16 +97,17 @@ export default function Finance() {
         <button className={tabCls('expenses')} onClick={() => setTab('expenses')}>Egresos</button>
       </div>
 
+      <SearchBox value={term} onChange={setTerm} className="mb-6 max-w-md"
+        count={tab === 'payments' ? shownPayments.length : tab === 'receivables' ? shownRec.length : shownExp.length}
+        placeholder={tab === 'expenses' ? 'Buscar egreso por descripción o categoría...' : 'Buscar por paciente o número de presupuesto...'} />
+
       {tab === 'payments' && (
         <>
           <form onSubmit={savePayment} className="bg-white rounded-xl shadow p-6 mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Paciente</label>
-              <select required value={pay.patientId}
-                onChange={(e) => setPay({ ...pay, patientId: e.target.value, quoteId: '' })} className={input}>
-                <option value="">Elige un paciente</option>
-                {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
-              </select>
+              <PatientSelect required patients={patients} value={pay.patientId}
+                onChange={(v) => setPay({ ...pay, patientId: v, quoteId: '' })} className={input} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Presupuesto</label>
@@ -149,9 +160,9 @@ export default function Finance() {
                 </tr>
               </thead>
               <tbody>
-                {payments.length === 0 ? (
-                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">Sin cobros.</td></tr>
-                ) : payments.map(p => (
+                {shownPayments.length === 0 ? (
+                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">{term ? 'Ningún cobro coincide.' : 'Sin cobros.'}</td></tr>
+                ) : shownPayments.map(p => (
                   <tr key={p.id} className="border-b last:border-0">
                     <td className="py-2">{new Date(p.createdAt).toLocaleString('es')}</td>
                     <td className="py-2">{p.patient.firstName} {p.patient.lastName}</td>
@@ -181,9 +192,9 @@ export default function Finance() {
               </tr>
             </thead>
             <tbody>
-              {receivables.length === 0 ? (
-                <tr><td colSpan={6} className="text-center text-gray-400 py-6">Nadie debe nada.</td></tr>
-              ) : receivables.map(r => (
+              {shownRec.length === 0 ? (
+                <tr><td colSpan={6} className="text-center text-gray-400 py-6">{term ? 'Ninguno coincide.' : 'Nadie debe nada.'}</td></tr>
+              ) : shownRec.map(r => (
                 <tr key={r.quoteId} className="border-b last:border-0">
                   <td className="py-2 font-medium">{r.patient}</td>
                   <td className="py-2">#{r.quoteId}</td>
@@ -240,9 +251,9 @@ export default function Finance() {
                 </tr>
               </thead>
               <tbody>
-                {expenses.length === 0 ? (
-                  <tr><td colSpan={4} className="text-center text-gray-400 py-6">Sin egresos.</td></tr>
-                ) : expenses.map(x => (
+                {shownExp.length === 0 ? (
+                  <tr><td colSpan={4} className="text-center text-gray-400 py-6">{term ? 'Ningún egreso coincide.' : 'Sin egresos.'}</td></tr>
+                ) : shownExp.map(x => (
                   <tr key={x.id} className="border-b last:border-0">
                     <td className="py-2">{new Date(x.createdAt).toLocaleString('es')}</td>
                     <td className="py-2">{x.description}</td>

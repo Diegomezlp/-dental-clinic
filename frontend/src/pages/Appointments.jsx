@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import api from '../services/api';
+import SearchBox from '../components/SearchBox';
+import PatientSelect from '../components/PatientSelect';
+import { matches } from '../services/search';
 import { localToday, toStr, fromStr, addDays, weekStart, monthBounds, addMonths } from '../services/dates';
 
 const today = localToday;
@@ -33,6 +36,7 @@ function rangeFor(view, date) {
 
 export default function Appointments() {
   const [view, setView] = useState('day');
+  const [q, setQ] = useState('');
   // Si vienes desde Seguimientos, el formulario llega abierto y con el paciente elegido
   const [sp, setSp] = useSearchParams();
   const [forText] = useState(sp.get('for'));
@@ -66,7 +70,8 @@ export default function Appointments() {
 
   // Citas agrupadas por dia (hora de la computadora)
   const byDay = {};
-  appointments.forEach(a => {
+  const visible = appointments.filter(a => matches(q, a.patient.firstName, a.patient.lastName, a.dentist.name, a.notes, STATUS[a.status]?.text));
+  visible.forEach(a => {
     const k = toStr(new Date(a.date));
     (byDay[k] = byDay[k] || []).push(a);
   });
@@ -268,6 +273,9 @@ export default function Appointments() {
         <p className="font-semibold text-gray-700 capitalize">{title()}</p>
       </div>
 
+      <SearchBox value={q} onChange={setQ} count={visible.length} className="mb-6 max-w-md"
+        placeholder="Buscar cita por paciente, odontólogo o nota..." />
+
       {showForm && (
         <div className="bg-white rounded-xl shadow p-6 mb-6">
           <h3 className="text-lg font-semibold mb-4">Agendar cita</h3>
@@ -282,10 +290,8 @@ export default function Appointments() {
           <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Paciente</label>
-              <select required value={form.patientId} onChange={(e) => setForm({ ...form, patientId: e.target.value })} className={input}>
-                <option value="">Elige un paciente</option>
-                {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
-              </select>
+              <PatientSelect required patients={patients} value={form.patientId}
+                onChange={(v) => setForm({ ...form, patientId: v })} className={input} />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Odontólogo</label>
