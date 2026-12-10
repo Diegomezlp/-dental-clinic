@@ -48,6 +48,53 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
+const canRestore = (req, res, next) =>
+  ['ADMIN', 'DENTIST'].includes(req.user.role)
+    ? next()
+    : res.status(403).json({ error: 'Solo el administrador y el odontólogo pueden ver o recuperar pacientes eliminados' });
+
+// GET /api/patients/deleted   (solo ADMIN y DENTIST). Va antes de "/:id".
+router.get('/deleted', auth, canRestore, async (req, res) => {
+  try {
+    const list = await prisma.patient.findMany({
+      where: { deletedAt: { not: null } },
+      select: { id: true, firstName: true, lastName: true, phone: true, email: true, birthDate: true, deletedAt: true, deletedByName: true },
+      orderBy: { deletedAt: 'desc' }
+    });
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/patients/:id/restore   (solo ADMIN y DENTIST)
+// El paciente vuelve con todo su historial. Sus seguimientos cancelados al eliminarlo se reabren.
+// Las citas que se cancelaron NO vuelven: ese horario pudo ocuparse. Se agendan de nuevo.
+router.post('/:id/restore', auth, canRestore, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+
+    const out = await prisma.$transaction(async (tx) => {
+      const claim = await tx.patient.updateMany({
+        where: { id, deletedAt: { not: null } },
+        data: { deletedAt: null, deletedByName: null }
+      });
+      if (claim.count === 0) return null;
+      const followUps = await tx.followUp.updateMany({
+        where: { patientId: id, status: 'CANCELLED', notes: 'Paciente eliminado' },
+        data: { status: 'PENDING', notes: null }
+      });
+      return { followUps: followUps.count };
+    });
+
+    if (!out) return res.status(404).json({ error: 'Ese paciente no está eliminado' });
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // GET /api/patients/:id/history
 // Devuelve solo lo que el rol del usuario puede ver. Lo demas viene como null.
 router.get('/:id/history', auth, async (req, res) => {

@@ -35,12 +35,37 @@ export default function Patients() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
+  const canRestore = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const [deleted, setDeleted] = useState([]);
+  const [notice, setNotice] = useState('');
+
   const load = async (q = '') => {
     const { data } = await api.get(`/patients${q ? `?search=${q}` : ''}`);
     setPatients(data);
   };
 
+  const loadDeleted = () =>
+    api.get('/patients/deleted').then(r => setDeleted(r.data)).catch(console.error);
+
   useEffect(() => { load(); }, []);
+  useEffect(() => { if (canRestore) loadDeleted(); }, []);
+
+  const restore = async (p) => {
+    if (!window.confirm(`¿Recuperar a ${p.firstName} ${p.lastName}?\nVuelve con todo su historial.`)) return;
+    try {
+      const { data } = await api.post(`/patients/${p.id}/restore`);
+      setNotice(
+        `${p.firstName} ${p.lastName} volvió a Pacientes.` +
+        (data.followUps ? ` Se reabrieron ${data.followUps} seguimiento(s).` : '') +
+        ' Sus citas canceladas no vuelven: agéndalas de nuevo.'
+      );
+      load(search);
+      loadDeleted();
+    } catch (err) {
+      alert(err.response?.data?.error || err.message);
+    }
+  };
 
   const handleSearch = (e) => {
     setSearch(e.target.value);
@@ -121,6 +146,13 @@ export default function Patients() {
         </div>
       )}
 
+      {notice && (
+        <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-4 mb-6 flex justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')} className="text-green-700">✕</button>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl shadow p-6">
         <input
           type="text"
@@ -158,6 +190,45 @@ export default function Patients() {
           </tbody>
         </table>
       </div>
+
+      {canRestore && (
+        <div className="mt-6">
+          <button onClick={() => { setShowDeleted(!showDeleted); loadDeleted(); }}
+            className="text-sm text-gray-600 hover:underline">
+            🗑️ Pacientes eliminados ({deleted.length}) {showDeleted ? '▲' : '▼'}
+          </button>
+
+          {showDeleted && (
+            <div className="bg-white rounded-xl shadow p-6 mt-3">
+              {deleted.length === 0 ? (
+                <p className="text-gray-400 text-center py-4">No hay pacientes eliminados.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-500 border-b">
+                      <th className="pb-2">Nombre</th><th className="pb-2">Teléfono</th>
+                      <th className="pb-2">Eliminado</th><th className="pb-2">Por</th><th className="pb-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deleted.map(p => (
+                      <tr key={p.id} className="border-b last:border-0">
+                        <td className="py-2 font-medium">{p.firstName} {p.lastName}</td>
+                        <td className="py-2">{p.phone}</td>
+                        <td className="py-2">{new Date(p.deletedAt).toLocaleDateString('es')}</td>
+                        <td className="py-2">{p.deletedByName || '—'}</td>
+                        <td className="py-2 text-right">
+                          <button onClick={() => restore(p)} className="text-dental-600 hover:underline">♻️ Recuperar</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
