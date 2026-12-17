@@ -120,9 +120,10 @@ router.put('/items/:id', auth, async (req, res) => {
 router.get('/movements', auth, async (req, res) => {
   try {
     const movements = await prisma.stockMovement.findMany({
-      include: { item: true },
+      // reversal: si ya fue anulado, trae la anulacion
+      include: { item: true, reversal: { select: { id: true, createdAt: true } } },
       orderBy: { createdAt: 'desc' },
-      take: 100
+      take: 150
     });
     res.json(movements);
   } catch (err) {
@@ -163,6 +164,124 @@ router.post('/movements', auth, async (req, res) => {
     res.status(201).json(movement);
   } catch (err) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+// ---------- Correcciones (solo administrador y odontologo, siempre con motivo) ----------
+// El historial NO se borra ni se edita. Un error se corrige con un movimiento nuevo que lo anula,
+// o con un ajuste al conteo real. Asi siempre se sabe que paso, quien lo hizo y por que.
+
+const mayCorrect = (req, res, next) =>
+  ['ADMIN', 'DENTIST'].includes(req.user.role)
+    ? next()
+    : res.status(403).json({ error: 'Solo el administrador y el odontólogo pueden corregir existencias' });
+
+function readReason(body) {
+  const reason = String(body?.reason ?? '').trim();
+  if (reason.length < 5) throw Object.assign(new Error('Escribe el motivo (mínimo 5 letras). Queda guardado en el historial.'), { status: 400 });
+  if (reason.length > 300) throw Object.assign(new Error('El motivo es muy largo (máximo 300 letras).'), { status: 400 });
+  return reason;
+}
+
+// POST /api/inventory/movements/:id/reverse  { reason }
+// Anula un movimiento hecho por error: crea el movimiento contrario y deja el original marcado como anulado.
+router.post('/movements/:id/reverse', auth, mayCorrect, async (req, res) => {
+  try {
+    const id = toInt(req.params.id);
+    const reason = readReason(req.body);
+
+    const result = await prisma.$transaction(async (tx) => {
+      const m = await tx.stockMovement.findUnique({ where: { id }, include: { reversal: true, item: true } });
+      if (!m) throw Object.assign(new Error('Movimiento no encontrado'), { status: 404 });
+      if (m.reversesId) throw Object.assign(new Error('Este movimiento ya es una anulación. Si te equivocaste, haz un ajuste de existencia.'), { status: 409 });
+      if (m.reversal) throw Object.assign(new Error('Este movimiento ya fue anulado.'), { status: 409 });
+      const fromQuote = m.source === 'SALE' || m.source === 'SALE_RETURN' || /^(Venta|Devoluci)/.test(m.notes || '');
+      if (fromQuote) {
+        throw Object.assign(new Error('Este movimiento viene de un presupuesto. Corrígelo desmarcando "entregado" en el presupuesto.'), { status: 409 });
+      }
+      if (m.source === 'CORRECTION') {
+        throw Object.assign(new Error('Una corrección no se anula. Haz otro ajuste de existencia con el conteo real.'), { status: 409 });
+      }
+
+      const opposite = m.type === 'IN' ? 'OUT' : 'IN';
+      if (opposite === 'OUT') {
+        // Anular una entrada = sacar lo que entró. Solo si todavia esta en el inventario.
+        const dec = await tx.inventoryItem.updateMany({
+          where: { id: m.itemId, stock: { gte: m.quantity } },
+          data: { stock: { decrement: m.quantity } }
+        });
+        if (dec.count === 0) {
+          throw Object.assign(new Error(
+            `No se puede anular: esa entrada fue de ${m.quantity} y hoy solo hay ${m.item.stock} de "${m.item.name}". ` +
+            'Parte ya se usó. Haz un ajuste de existencia con el conteo real.'
+          ), { status: 400 });
+        }
+      } else {
+        await tx.inventoryItem.update({ where: { id: m.itemId }, data: { stock: { increment: m.quantity } } });
+      }
+
+      return tx.stockMovement.create({
+        data: {
+          itemId: m.itemId,
+          type: opposite,
+          quantity: m.quantity,
+          notes: `Anulación del movimiento #${m.id}`,
+          reason,
+          source: 'CORRECTION',
+          reversesId: m.id,
+          userId: req.user.id
+        },
+        include: { item: true }
+      });
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    // Dos personas anulando a la vez: la base permite solo una anulacion
+    if (err.code === 'P2002') return res.status(409).json({ error: 'Este movimiento ya fue anulado.' });
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+// POST /api/inventory/items/:id/adjust  { newStock, reason }
+// Ajusta la existencia al conteo real. Guarda la diferencia como un movimiento de correccion.
+router.post('/items/:id/adjust', auth, mayCorrect, async (req, res) => {
+  try {
+    const id = toInt(req.params.id);
+    const reason = readReason(req.body);
+    const raw = req.body.newStock;
+    const newStock = typeof raw === 'number' ? raw : parseInt(raw);
+    if (!Number.isInteger(newStock) || newStock < 0 || newStock > 1000000) {
+      return res.status(400).json({ error: 'La existencia real debe ser un número entero de 0 en adelante' });
+    }
+
+    const out = await prisma.$transaction(async (tx) => {
+      const item = await tx.inventoryItem.findUnique({ where: { id } });
+      if (!item) throw Object.assign(new Error('Insumo no encontrado'), { status: 404 });
+      const diff = newStock - item.stock;
+      if (diff === 0) throw Object.assign(new Error('La existencia ya es esa. No hay nada que corregir.'), { status: 400 });
+
+      // Solo se cambia si nadie la movio mientras tanto
+      const claim = await tx.inventoryItem.updateMany({ where: { id, stock: item.stock }, data: { stock: newStock } });
+      if (claim.count === 0) {
+        throw Object.assign(new Error('La existencia cambió mientras corregías. Revisa el número actual e intenta de nuevo.'), { status: 409 });
+      }
+      const movement = await tx.stockMovement.create({
+        data: {
+          itemId: id,
+          type: diff > 0 ? 'IN' : 'OUT',
+          quantity: Math.abs(diff),
+          notes: `Ajuste de existencia: de ${item.stock} a ${newStock}`,
+          reason,
+          source: 'CORRECTION',
+          userId: req.user.id
+        },
+        include: { item: true }
+      });
+      return { movement, before: item.stock, after: newStock };
+    });
+    res.status(201).json(out);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
   }
 });
 

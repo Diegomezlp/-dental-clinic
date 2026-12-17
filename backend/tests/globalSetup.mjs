@@ -47,6 +47,9 @@ export async function setup() {
       password: 'test',
       port,
       persistent: false,
+      // Texto en UTF-8, igual que PostgreSQL en Render y en GitHub. Sin esto, en Windows la base nace
+      // en WIN1252 y no guarda simbolos como "→" (las pruebas fallaban por eso, no el sistema).
+      initdbFlags: ['--encoding=UTF8', '--locale=C'],
       // Sin mensajes del servidor de pruebas (tapan los resultados). Poner VERBOSE_PG=1 para verlos.
       onLog: process.env.VERBOSE_PG ? console.log : () => {},
       onError: process.env.VERBOSE_PG ? console.error : () => {}

@@ -30,6 +30,9 @@ async function seed() {
   await as(staff.RECEPTIONIST.token).post('/api/finance/payments', { patientId: patient.id, quoteId: quote.id, amount: 100, method: 'CARD' });
   await as(staff.RECEPTIONIST.token).post('/api/finance/expenses', { description: 'Luz', amount: 300 });
   await as(staff.ASSISTANT.token).post('/api/inventory/suppliers', { name: 'Dental SA' });
+  // Historial de cambios de tratamientos y correcciones de inventario (tablas y columnas nuevas)
+  await as(staff.ADMIN.token).put(`/api/treatments/${t.id}`, { reason: 'ajuste de precio anual', price: 130 });
+  await as(staff.DENTIST.token).post(`/api/inventory/items/${p.id}/adjust`, { newStock: 12, reason: 'conteo físico del mes' });
   await as(staff.DENTIST.token).post(`/api/records/${patient.id}/notes`, { type: 'OBSERVATION', text: 'Caries en 16' });
   await prisma.toothRecord.create({ data: { patientId: patient.id, tooth: 16, condition: 'CAVITY', notes: 'x' } });
   // Un archivo con bytes de verdad (una imagen mínima), para comprobar que los bytes viajan intactos

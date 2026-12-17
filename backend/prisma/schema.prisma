@@ -119,16 +119,31 @@ enum MovementType {
   OUT
 }
 
+// De donde viene un movimiento. Las ventas y devoluciones se corrigen desde el presupuesto, no a mano.
+enum MovementSource {
+  MANUAL
+  SALE
+  SALE_RETURN
+  CORRECTION
+}
+
+// El historial de movimientos no se borra ni se edita. Un error se corrige con un movimiento nuevo
+// que lo anula (reversesId) o con un ajuste al conteo real, siempre con su motivo.
 model StockMovement {
-  id        Int          @id @default(autoincrement())
+  id        Int            @id @default(autoincrement())
   itemId    Int
   type      MovementType
   quantity  Int
   notes     String?
   userId    Int?
-  createdAt DateTime     @default(now())
+  source    MovementSource @default(MANUAL)
+  reason    String?
+  reversesId Int?          @unique
+  createdAt DateTime       @default(now())
 
-  item InventoryItem @relation(fields: [itemId], references: [id])
+  item     InventoryItem  @relation(fields: [itemId], references: [id])
+  reverses StockMovement? @relation("MovementReversal", fields: [reversesId], references: [id])
+  reversal StockMovement? @relation("MovementReversal")
 }
 
 model Expense {
@@ -153,6 +168,32 @@ model Treatment {
 
   items     QuoteItem[]
   followUps FollowUp[]
+}
+
+enum TreatmentAction {
+  UPDATE
+  ACTIVATE
+  DEACTIVATE
+  DELETE
+}
+
+// Historial de cambios del catalogo, con el motivo de cada uno.
+// Sin llave foranea a proposito: el registro se conserva aunque el tratamiento se elimine.
+model TreatmentChange {
+  id            Int             @id @default(autoincrement())
+  treatmentId   Int
+  treatmentName String
+  action        TreatmentAction
+  reason        String
+  details       String          // lo que cambio, en texto legible
+  snapshot      String?         // copia del tratamiento antes del cambio (JSON en texto)
+  userId        Int?
+  userName      String
+  role          String
+  createdAt     DateTime        @default(now())
+
+  @@index([treatmentId])
+  @@index([createdAt])
 }
 
 enum QuoteStatus {

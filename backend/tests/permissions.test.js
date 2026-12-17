@@ -18,6 +18,11 @@ const MATRIX = [
   ['GET', '/api/odontogram/1', [A, D, S]],
   ['GET', '/api/treatments', [A, D, R]],
   ['POST', '/api/treatments', [A, D], { name: 'Prueba', price: 10 }],
+  ['PUT', '/api/treatments/999999', [A, D], { reason: 'motivo de prueba', name: 'X' }],
+  ['DELETE', '/api/treatments/999999', [A, D], { reason: 'motivo de prueba' }],
+  ['GET', '/api/treatments/changes', [A, D]],
+  ['POST', '/api/inventory/movements/999999/reverse', [A, D], { reason: 'motivo de prueba' }],
+  ['POST', '/api/inventory/items/999999/adjust', [A, D], { newStock: 1, reason: 'motivo de prueba' }],
   ['GET', '/api/quotes', [A, D, R]],
   ['GET', '/api/quotes/products', [A, D, R]],
   ['GET', '/api/finance/summary', [A, R]],
@@ -39,7 +44,7 @@ beforeEach(async () => { staff = await createStaff(); });
 const send = (token, method, url, body) => {
   const c = as(token);
   if (method === 'GET') return c.get(url);
-  if (method === 'DELETE') return c.delete(url);
+  if (method === 'DELETE') return c.delete(url, body);
   if (method === 'PUT') return c.put(url, body);
   return c.post(url, body);
 };
