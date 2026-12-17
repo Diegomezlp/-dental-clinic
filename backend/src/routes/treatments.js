@@ -5,6 +5,13 @@ const auth = require('../middleware/auth');
 
 const UNITS = ['DAY', 'WEEK', 'MONTH'];
 const MAX = { DAY: 3650, WEEK: 520, MONTH: 120 };
+const UNIT_TEXT = { DAY: ['día', 'días'], WEEK: ['semana', 'semanas'], MONTH: ['mes', 'meses'] };
+
+const money = (n) => `Q ${Number(n).toFixed(2)}`;
+const followText = (t) =>
+  t.followUpValue
+    ? `cada ${t.followUpValue} ${UNIT_TEXT[t.followUpUnit][t.followUpValue === 1 ? 0 : 1]}`
+    : 'sin seguimiento';
 
 // Lee el seguimiento del cuerpo. Devuelve {} si no se mando nada.
 // Valor vacio = sin seguimiento.
@@ -22,11 +29,54 @@ function parseFollowUp(body) {
   return { followUpValue: n, followUpUnit: body.followUpUnit };
 }
 
+// Todo cambio o eliminacion exige un motivo escrito. Queda guardado con quien lo hizo.
+function readReason(body) {
+  const reason = String(body?.reason ?? '').trim();
+  if (reason.length < 5) throw Object.assign(new Error('Escribe el motivo (mínimo 5 letras). Queda guardado en el historial.'), { status: 400 });
+  if (reason.length > 300) throw Object.assign(new Error('El motivo es muy largo (máximo 300 letras).'), { status: 400 });
+  return reason;
+}
+
+const snapshotOf = (t) => JSON.stringify({
+  name: t.name, price: t.price, active: t.active, followUpValue: t.followUpValue, followUpUnit: t.followUpUnit
+});
+
+const log = (tx, req, t, action, reason, details) =>
+  tx.treatmentChange.create({
+    data: {
+      treatmentId: t.id,
+      treatmentName: t.name,
+      action,
+      reason,
+      details,
+      snapshot: snapshotOf(t),
+      userId: req.user.id,
+      userName: req.user.name,
+      role: req.user.role
+    }
+  });
+
+const onlyEditors = (req, res, next) =>
+  ['ADMIN', 'DENTIST'].includes(req.user.role)
+    ? next()
+    : res.status(403).json({ error: 'Solo el administrador y el odontólogo ven el historial de cambios' });
+
 // GET /api/treatments
 router.get('/', auth, async (req, res) => {
   try {
     const treatments = await prisma.treatment.findMany({ orderBy: { name: 'asc' } });
     res.json(treatments);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/treatments/changes?treatmentId=1   -> historial de cambios (incluye tratamientos ya eliminados)
+router.get('/changes', auth, onlyEditors, async (req, res) => {
+  try {
+    const where = req.query.treatmentId ? { treatmentId: parseInt(req.query.treatmentId) } : {};
+    const rows = await prisma.treatmentChange.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 });
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -49,20 +99,94 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// PUT /api/treatments/:id  { name?, price?, active?, followUpValue?, followUpUnit? }
+// PUT /api/treatments/:id  { reason, name?, price?, active?, followUpValue?, followUpUnit? }
+// Los presupuestos ya hechos NO cambian: guardan el precio del momento.
 router.put('/:id', auth, async (req, res) => {
   try {
-    const data = { ...parseFollowUp(req.body) };
-    if (req.body.name !== undefined) data.name = String(req.body.name).trim();
-    if (req.body.price !== undefined) data.price = parseFloat(req.body.price);
-    if (req.body.active !== undefined) data.active = Boolean(req.body.active);
-    const treatment = await prisma.treatment.update({
-      where: { id: parseInt(req.params.id) },
-      data
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+    const reason = readReason(req.body);
+
+    const current = await prisma.treatment.findUnique({ where: { id } });
+    if (!current) return res.status(404).json({ error: 'Tratamiento no encontrado' });
+
+    // Que cambia de verdad
+    const data = {};
+    const lines = [];
+
+    if (req.body.name !== undefined) {
+      const name = String(req.body.name).trim();
+      if (!name) return res.status(400).json({ error: 'El nombre no puede quedar vacío' });
+      if (name.length > 120) return res.status(400).json({ error: 'El nombre es muy largo' });
+      if (name !== current.name) { data.name = name; lines.push(`Nombre: "${current.name}" → "${name}"`); }
+    }
+    if (req.body.price !== undefined) {
+      const price = Math.round(parseFloat(req.body.price) * 100) / 100;
+      if (!Number.isFinite(price) || price < 0 || price > 10000000) {
+        return res.status(400).json({ error: 'El precio no es válido' });
+      }
+      if (Math.abs(price - current.price) > 0.001) { data.price = price; lines.push(`Precio: ${money(current.price)} → ${money(price)}`); }
+    }
+    const fu = parseFollowUp(req.body);
+    if ('followUpValue' in fu && (fu.followUpValue !== current.followUpValue || fu.followUpUnit !== current.followUpUnit)) {
+      Object.assign(data, fu);
+      lines.push(`Seguimiento: ${followText(current)} → ${followText({ ...current, ...fu })}`);
+    }
+    if (req.body.active !== undefined && Boolean(req.body.active) !== current.active) {
+      data.active = Boolean(req.body.active);
+      lines.push(`Estado: ${current.active ? 'Activo' : 'Oculto'} → ${data.active ? 'Activo' : 'Oculto'}`);
+    }
+
+    if (lines.length === 0) return res.status(400).json({ error: 'No hay cambios que guardar' });
+
+    const onlyActive = Object.keys(data).length === 1 && 'active' in data;
+    const action = onlyActive ? (data.active ? 'ACTIVATE' : 'DEACTIVATE') : 'UPDATE';
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const t = await tx.treatment.update({ where: { id }, data });
+      await log(tx, req, current, action, reason, lines.join('\n'));
+      return t;
     });
-    res.json(treatment);
+    res.json(updated);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const status = err.status || 400;
+    res.status(status).json({ error: err.code === 'P2002' ? 'Ya existe un tratamiento con ese nombre' : err.message });
+  }
+});
+
+// DELETE /api/treatments/:id  { reason }
+// Solo se puede eliminar si nunca se uso en un presupuesto. Si ya se uso, se oculta (PUT active=false):
+// asi no se daña el historial de pacientes ni de cobros.
+router.delete('/:id', auth, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
+    const reason = readReason(req.body);
+
+    const t = await prisma.treatment.findUnique({
+      where: { id },
+      include: { _count: { select: { items: true, followUps: true } } }
+    });
+    if (!t) return res.status(404).json({ error: 'Tratamiento no encontrado' });
+
+    if (t._count.items > 0 || t._count.followUps > 0) {
+      return res.status(409).json({
+        error: `Este tratamiento ya se usó en ${t._count.items} línea(s) de presupuestos. ` +
+          'No se puede eliminar para no dañar el historial de los pacientes. Puedes ocultarlo: ya no saldrá al hacer presupuestos nuevos.',
+        used: t._count.items,
+        canHide: true
+      });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.treatment.delete({ where: { id } });
+      await log(tx, req, t, 'DELETE', reason, `Se eliminó "${t.name}" (${money(t.price)}, ${followText(t)})`);
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    // Si alguien lo uso justo ahora, la base lo impide y se explica igual
+    if (err.code === 'P2003') return res.status(409).json({ error: 'El tratamiento se acaba de usar en un presupuesto. Ocúltalo en su lugar.', canHide: true });
+    res.status(err.status || 400).json({ error: err.message });
   }
 });
 
