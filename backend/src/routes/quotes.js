@@ -125,6 +125,7 @@ router.post('/', auth, async (req, res) => {
       }
       const t = tById[parseInt(i.treatmentId)];
       if (!t) throw new Error('Tratamiento no encontrado');
+      if (!t.active) throw new Error(`"${t.name}" está oculto. Actívalo en Tratamientos para usarlo en un presupuesto.`);
       return {
         treatmentId: t.id,
         tooth: i.tooth ? parseInt(i.tooth) : null,
@@ -185,7 +186,7 @@ async function setDelivered(req, res, item, done) {
         });
         if (dec.count === 0) throw Object.assign(new Error('NO_STOCK'), { code: 'NO_STOCK' });
         await tx.stockMovement.create({
-          data: { itemId: item.inventoryItemId, type: 'OUT', quantity: item.quantity, notes: `Venta · ${label}`, userId: req.user.id }
+          data: { itemId: item.inventoryItemId, type: 'OUT', quantity: item.quantity, source: 'SALE', notes: `Venta · ${label}`, userId: req.user.id }
         });
         await tx.restockRequest.updateMany({
           where: { quoteItemId: item.id, status: { in: ['OPEN', 'ORDERED'] } },
@@ -194,7 +195,7 @@ async function setDelivered(req, res, item, done) {
       } else {
         await tx.inventoryItem.update({ where: { id: item.inventoryItemId }, data: { stock: { increment: item.quantity } } });
         await tx.stockMovement.create({
-          data: { itemId: item.inventoryItemId, type: 'IN', quantity: item.quantity, notes: `Devolución · ${label}`, userId: req.user.id }
+          data: { itemId: item.inventoryItemId, type: 'IN', quantity: item.quantity, source: 'SALE_RETURN', notes: `Devolución · ${label}`, userId: req.user.id }
         });
       }
     });

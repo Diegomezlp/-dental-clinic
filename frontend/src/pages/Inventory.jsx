@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import api from '../services/api';
 import SearchBox from '../components/SearchBox';
+import ReasonModal from '../components/ReasonModal';
 import { matches } from '../services/search';
 
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
@@ -21,6 +22,11 @@ export default function Inventory() {
   const [suppliers, setSuppliers] = useState([]);
   const [movements, setMovements] = useState([]);
   const [orders, setOrders] = useState({ open: [], recent: [] });
+  // Solo administrador y odontologo corrigen existencias (el servidor tambien lo exige)
+  const canCorrect = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
+  const [reverseFor, setReverseFor] = useState(null); // movimiento que se va a anular
+  const [adjustFor, setAdjustFor] = useState(null);   // { item, value } insumo que se va a ajustar
+  const [notice, setNotice] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => { setTerm(''); }, [tab]); // al cambiar de pestaña se limpia la búsqueda
   const [showItemForm, setShowItemForm] = useState(false);
@@ -90,6 +96,28 @@ export default function Inventory() {
     run(() => api.put(`/inventory/items/${it.id}`, { salePrice: v.trim() }));
   };
 
+  // Un movimiento se puede anular si lo hizo una persona (no una venta ni una correccion) y nadie lo anuló antes
+  const fromQuote = (m) => m.source === 'SALE' || m.source === 'SALE_RETURN' || /^(Venta|Devoluci)/.test(m.notes || '');
+  const canReverse = (m) => canCorrect && !m.reversal && !m.reversesId && m.source === 'MANUAL' && !fromQuote(m);
+
+  const doReverse = async (reason) => {
+    const m = reverseFor;
+    await api.post(`/inventory/movements/${m.id}/reverse`, { reason });
+    setReverseFor(null);
+    setNotice(`Listo: se anuló la ${m.type === 'IN' ? 'entrada' : 'salida'} de ${m.quantity} de "${m.item.name}". La existencia volvió a como estaba.`);
+    await loadAll();
+  };
+
+  const doAdjust = async (reason) => {
+    const { item: it, value } = adjustFor;
+    const { data } = await api.post(`/inventory/items/${it.id}/adjust`, { newStock: parseInt(value), reason });
+    setAdjustFor(null);
+    setNotice(`Listo: "${it.name}" pasó de ${data.before} a ${data.after} ${it.unit}. Quedó registrado como corrección.`);
+    await loadAll();
+  };
+
+  const adjustDiff = adjustFor && adjustFor.value !== '' ? parseInt(adjustFor.value) - adjustFor.item.stock : null;
+
   const setOrder = (o, status) => run(() => api.put(`/inventory/restock/${o.id}`, { status }));
 
   const toggleActive = (it) => run(() => api.put(`/inventory/items/${it.id}`, { active: !it.active }));
@@ -119,6 +147,13 @@ export default function Inventory() {
           </button>
         )}
       </div>
+
+      {notice && (
+        <div className="bg-green-50 border border-green-200 text-green-800 rounded-xl p-4 mb-6 flex justify-between gap-3">
+          <span>{notice}</span>
+          <button onClick={() => setNotice('')} className="text-green-700">✕</button>
+        </div>
+      )}
 
       {low.length > 0 && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-4 mb-6">
@@ -235,6 +270,10 @@ export default function Inventory() {
                         </span>
                       </td>
                       <td className="py-2 text-right space-x-3">
+                        {canCorrect && (
+                          <button onClick={() => setAdjustFor({ item: it, value: String(it.stock) })}
+                            className="text-orange-700 hover:underline">Corregir existencia</button>
+                        )}
                         <button onClick={() => changeMin(it)} className="text-dental-600 hover:underline">Cambiar mínimo</button>
                         <button onClick={() => changeSale(it)} className="text-dental-600 hover:underline">Precio de venta</button>
                         <button onClick={() => toggleActive(it)} className="text-gray-500 hover:underline">
@@ -362,13 +401,14 @@ export default function Inventory() {
                 <tr className="text-left text-gray-500 border-b">
                   <th className="pb-2">Fecha</th><th className="pb-2">Insumo</th>
                   <th className="pb-2">Tipo</th><th className="pb-2 text-right">Cantidad</th><th className="pb-2">Notas</th>
+                  <th className="pb-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {shownMoves.length === 0 ? (
-                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">{term ? 'Ningún movimiento coincide.' : 'Sin movimientos.'}</td></tr>
+                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">{term ? 'Ningún movimiento coincide.' : 'Sin movimientos.'}</td></tr>
                 ) : shownMoves.map(m => (
-                  <tr key={m.id} className="border-b last:border-0">
+                  <tr key={m.id} className={`border-b last:border-0 align-top ${m.reversal ? 'text-gray-400' : ''}`}>
                     <td className="py-2">{new Date(m.createdAt).toLocaleString('es')}</td>
                     <td className="py-2">{m.item.name}</td>
                     <td className="py-2">
@@ -377,14 +417,69 @@ export default function Inventory() {
                         {m.type === 'IN' ? 'Entrada' : 'Salida'}
                       </span>
                     </td>
-                    <td className="py-2 text-right font-medium">{m.type === 'IN' ? '+' : '-'}{m.quantity}</td>
-                    <td className="py-2">{m.notes}</td>
+                    <td className={`py-2 text-right font-medium ${m.reversal ? 'line-through' : ''}`}>{m.type === 'IN' ? '+' : '-'}{m.quantity}</td>
+                    <td className="py-2">
+                      {m.notes}
+                      {m.reversal && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">Anulado</span>}
+                      {m.source === 'CORRECTION' && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-yellow-100 text-yellow-800">Corrección</span>}
+                      {m.reason && <span className="block text-xs text-gray-500">Motivo: {m.reason}</span>}
+                    </td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      {canReverse(m) && (
+                        <button onClick={() => setReverseFor(m)} className="text-orange-700 hover:underline">Anular</button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </>
+      )}
+
+      {reverseFor && (
+        <ReasonModal
+          title={`Anular ${reverseFor.type === 'IN' ? 'entrada' : 'salida'} de ${reverseFor.quantity}`}
+          confirmLabel="Anular movimiento"
+          description={
+            <>
+              <b>{reverseFor.item.name}</b>, registrada el {new Date(reverseFor.createdAt).toLocaleString('es')}.
+              <br />
+              Se hará el movimiento contrario ({reverseFor.type === 'IN' ? 'sale' : 'vuelve'} {reverseFor.quantity}). El registro original <b>no se borra</b>: queda marcado como anulado.
+            </>
+          }
+          onConfirm={doReverse}
+          onClose={() => setReverseFor(null)}
+        />
+      )}
+
+      {adjustFor && (
+        <ReasonModal
+          title="Corregir existencia"
+          confirmLabel="Guardar corrección"
+          canConfirm={adjustFor.value !== '' && adjustDiff !== 0 && adjustDiff !== null && !isNaN(adjustDiff)}
+          description={
+            <>
+              <b>{adjustFor.item.name}</b>. El sistema dice que hay <b>{adjustFor.item.stock} {adjustFor.item.unit}</b>.
+              Escribe cuánto hay <b>de verdad</b> (cuéntalo). Se guarda la diferencia como una corrección.
+            </>
+          }
+          onConfirm={doAdjust}
+          onClose={() => setAdjustFor(null)}
+        >
+          <label className="block text-sm font-medium text-gray-700 mb-1">Existencia real</label>
+          <input type="number" min="0" step="1" value={adjustFor.value}
+            onChange={(e) => setAdjustFor({ ...adjustFor, value: e.target.value })} className={input} />
+          <p className={`text-sm mt-2 ${adjustDiff === 0 || adjustDiff === null || isNaN(adjustDiff) ? 'text-gray-400' : adjustDiff > 0 ? 'text-green-700' : 'text-orange-700'}`}>
+            {adjustDiff === null || isNaN(adjustDiff)
+              ? 'Escribe un número entero.'
+              : adjustDiff === 0
+                ? 'Es la misma existencia: no hay nada que corregir.'
+                : adjustDiff > 0
+                  ? `Se registrará una entrada de corrección de ${adjustDiff}.`
+                  : `Se registrará una salida de corrección de ${-adjustDiff}.`}
+          </p>
+        </ReasonModal>
       )}
 
       {tab === 'suppliers' && (
