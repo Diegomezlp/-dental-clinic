@@ -1,0 +1,98 @@
+name: CI
+
+# Corre solo, en cada subida (push) y en cada solicitud de cambio (pull request).
+# No despliega nada y no toca Render ni la base de produccion.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+
+# Si subes otro cambio a la misma rama, se cancela la revision anterior
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (validar y probar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Base de datos PostgreSQL descartable, solo para esta revision
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dental_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    defaults:
+      run:
+        working-directory: backend
+
+    env:
+      # Las pruebas se niegan a correr si esta base no es local y con "test" en el nombre
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/dental_test
+
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Validar esquema de Prisma y sintaxis
+        run: npm run validate
+        env:
+          # Prisma exige que exista la variable al validar. Esta direccion no se usa para conectar.
+          DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/placeholder
+
+      - name: Ejecutar pruebas
+        run: npm test
+
+  frontend:
+    name: Frontend (compilar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Descargar el codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar
+        run: npm run build
+        env:
+          VITE_API_URL: https://ejemplo.invalido/api

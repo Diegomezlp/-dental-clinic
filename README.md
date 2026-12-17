@@ -145,6 +145,21 @@ Luego entra al sistema con ese correo y contraseña.
 
 ---
 
+## Desarrollo, pruebas y respaldos
+
+```bash
+cd backend
+npm install
+npm run validate     # revisa el esquema de Prisma y la sintaxis
+npm test             # 186 pruebas, con su propia base temporal (necesita Node 22.12 o más)
+npm run backup:counts
+```
+
+- Las pruebas **nunca** tocan la base real: se niegan a correr si la base no es local y con "test" en el nombre.
+- Cada subida a GitHub corre la revisión automática (`.github/workflows/ci.yml`).
+- **Respaldos y migraciones:** lee `docs/ETAPA-1-ESTABILIZACION.md` antes de cambiar el comando de construcción en Render.
+- Si tu base ya existía (creada con `prisma db push`), `prisma migrate deploy` falla con el error P3005 hasta que se marque la migración inicial como aplicada. El procedimiento está en ese documento.
+
 ## Notas importantes
 
 - El plan **Free** de Render apaga el backend si no lo usan por 15 minutos. Para producción real, usa el plan **Starter** ($7/mes).
