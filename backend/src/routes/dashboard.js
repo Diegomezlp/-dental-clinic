@@ -22,7 +22,22 @@ router.get('/stats', auth, async (req, res) => {
       counts()
     ]);
 
+    // Alertas de inventario: solo para quien ve Inventario
+    let stock = null;
+    if (['ADMIN', 'DENTIST', 'ASSISTANT'].includes(req.user.role)) {
+      const items = await prisma.inventoryItem.findMany({
+        where: { active: true },
+        select: { id: true, name: true, unit: true, stock: true, minStock: true },
+        orderBy: { name: 'asc' }
+      });
+      stock = {
+        out: items.filter(i => i.stock <= 0),
+        low: items.filter(i => i.stock > 0 && i.stock <= i.minStock)
+      };
+    }
+
     res.json({
+      stock,
       todayAppointments,
       totalPatients,
       completedToday,
