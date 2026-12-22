@@ -48,7 +48,7 @@ export default function Appointments() {
   const [form, setForm] = useState(() => ({
     ...emptyForm,
     patientId: sp.get('patientId') || '',
-    dentistId: sp.get('dentistId') || '',
+    dentistId: sp.get('dentistId') ? (/^\d+$/.test(sp.get('dentistId')) ? `u:${sp.get('dentistId')}` : sp.get('dentistId')) : '',
     day: sp.get('day') || emptyForm.day
   }));
   const [saving, setSaving] = useState(false);
@@ -297,7 +297,7 @@ export default function Appointments() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Odontólogo</label>
               <select required value={form.dentistId} onChange={(e) => setForm({ ...form, dentistId: e.target.value })} className={input}>
                 <option value="">Elige un odontólogo</option>
-                {dentists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {dentists.map(d => <option key={d.key} value={d.key}>{d.name}</option>)}
               </select>
             </div>
             <div>

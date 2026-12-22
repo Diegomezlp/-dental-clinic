@@ -26,6 +26,7 @@ export default function Inventory() {
   const canCorrect = ['ADMIN', 'DENTIST'].includes(JSON.parse(localStorage.getItem('user') || '{}').role);
   const [reverseFor, setReverseFor] = useState(null); // movimiento que se va a anular
   const [adjustFor, setAdjustFor] = useState(null);   // { item, value } insumo que se va a ajustar
+  const [renameFor, setRenameFor] = useState(null); // { item, name } insumo al que se le cambia el nombre
   const [notice, setNotice] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => { setTerm(''); }, [tab]); // al cambiar de pestaña se limpia la búsqueda
@@ -113,6 +114,14 @@ export default function Inventory() {
     const { data } = await api.post(`/inventory/items/${it.id}/adjust`, { newStock: parseInt(value), reason });
     setAdjustFor(null);
     setNotice(`Listo: "${it.name}" pasó de ${data.before} a ${data.after} ${it.unit}. Quedó registrado como corrección.`);
+    await loadAll();
+  };
+
+  const doRename = async (reason) => {
+    const { item: it, name } = renameFor;
+    await api.put(`/inventory/items/${it.id}`, { name: name.trim(), reason });
+    setRenameFor(null);
+    setNotice(`Listo: "${it.name}" ahora se llama "${name.trim()}". Quedo en el historial con tu motivo.`);
     await loadAll();
   };
 
@@ -270,6 +279,10 @@ export default function Inventory() {
                         </span>
                       </td>
                       <td className="py-2 text-right space-x-3">
+                        {canCorrect && (
+                          <button onClick={() => setRenameFor({ item: it, name: it.name })}
+                            className="text-dental-600 hover:underline">Cambiar nombre</button>
+                        )}
                         {canCorrect && (
                           <button onClick={() => setAdjustFor({ item: it, value: String(it.stock) })}
                             className="text-orange-700 hover:underline">Corregir existencia</button>
@@ -451,6 +464,21 @@ export default function Inventory() {
           onConfirm={doReverse}
           onClose={() => setReverseFor(null)}
         />
+      )}
+
+      {renameFor && (
+        <ReasonModal
+          title="Cambiar nombre del insumo"
+          confirmLabel="Guardar nombre"
+          canConfirm={renameFor.name.trim().length >= 2 && renameFor.name.trim() !== renameFor.item.name}
+          description={<>Nombre actual: <b>{renameFor.item.name}</b>. Solo cambia el nombre: la existencia y los movimientos quedan igual.</>}
+          onConfirm={doRename}
+          onClose={() => setRenameFor(null)}
+        >
+          <label className="block text-sm font-medium text-gray-700 mb-1">Nombre nuevo</label>
+          <input value={renameFor.name} maxLength={120}
+            onChange={(e) => setRenameFor({ ...renameFor, name: e.target.value })} className={input} />
+        </ReasonModal>
       )}
 
       {adjustFor && (

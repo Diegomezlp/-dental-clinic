@@ -46,6 +46,8 @@ const ALL = ['ADMIN', 'DENTIST', 'RECEPTIONIST', 'ASSISTANT'];
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/patients', auth, auth.access(ALL), require('./routes/patients'));
 app.use('/api/appointments', auth, auth.access(ALL), require('./routes/appointments'));
+// Doctores sin usuario: todos ven; solo administrador y odontologo crean o editan.
+app.use('/api/doctors', auth, auth.access(ALL, ['ADMIN', 'DENTIST']), require('./routes/doctors'));
 app.use('/api/dashboard', auth, auth.access(ALL), require('./routes/dashboard'));
 app.use('/api/odontogram', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/odontogram'));
 // Ven: administrador, odontologo y recepcion. Editan precios y seguimientos: administrador y odontologo.

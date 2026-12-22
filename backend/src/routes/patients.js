@@ -111,7 +111,7 @@ router.get('/:id/history', auth, async (req, res) => {
     const [appointments, quotes, payments, teeth] = await Promise.all([
       prisma.appointment.findMany({
         where: { patientId: id },
-        include: { dentist: { select: { id: true, name: true } } },
+        include: { dentist: { select: { id: true, name: true } }, doctor: { select: { id: true, name: true } } },
         orderBy: { date: 'desc' }
       }),
       canQuotes
@@ -137,7 +137,7 @@ router.get('/:id/history', auth, async (req, res) => {
         })
       : null;
 
-    res.json({ patient, appointments, quotes: quotesOut, payments, teeth });
+    res.json({ patient, appointments: appointments.map(a => ({ ...a, dentist: a.dentist || a.doctor })), quotes: quotesOut, payments, teeth });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
