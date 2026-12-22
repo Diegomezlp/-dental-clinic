@@ -21,7 +21,6 @@ const StatCard = ({ to, icon, label, value, color }) => (
         <p className="text-sm text-gray-500">{label}</p>
         <p className="text-3xl font-bold text-gray-800 mt-1">{value}</p>
       </div>
-      <span className="text-4xl">{icon}</span>
     </div>
   </Link>
 );

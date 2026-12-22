@@ -31,9 +31,9 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-dental-50 flex items-center justify-center">
+    <div className="min-h-screen bg-white flex items-center justify-center">
       <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-sm">
-        <h2 className="text-2xl font-bold text-dental-700 mb-2 text-center">🦷 Clínica Dental</h2>
+        <img src="/logo-risus.png" alt="RISUS Clínica Dental Familiar" className="w-48 mx-auto mb-4" />
         <p className="text-gray-500 text-center mb-6">Ingresa a tu cuenta</p>
 
         {error && (
