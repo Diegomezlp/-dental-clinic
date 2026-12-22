@@ -171,6 +171,9 @@ router.post('/payments', auth, async (req, res) => {
       if (!quote || quote.patientId !== patientId) {
         return res.status(400).json({ error: 'El presupuesto no es de ese paciente' });
       }
+      if (!['ACCEPTED', 'COMPLETED'].includes(quote.status)) {
+        return res.status(400).json({ error: 'Solo se cobran presupuestos aceptados o terminados' });
+      }
       const balance = quoteTotal(quote) - sum(quote.payments);
       if (amount > balance + 0.001) {
         return res.status(400).json({ error: `El monto supera el saldo (Q ${balance.toFixed(2)})` });
