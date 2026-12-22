@@ -16,11 +16,30 @@ async function syncFollowUps(appointment) {
 }
 
 const STATUSES = ['SCHEDULED', 'CONFIRMED', 'COMPLETED', 'CANCELLED'];
-const include = { patient: true, dentist: true };
+const include = { patient: true, dentist: true, doctor: true };
+
+// Quien atiende: un odontologo con usuario ("u:5" o solo 5) o un doctor sin usuario ("d:3").
+// Devuelve { dentistId, doctorId } con solo uno lleno, o lanza error si no existe o esta inactivo.
+async function parseAttendant(v) {
+  const m = /^([ud])?:?(\d+)$/.exec(String(v ?? '').trim());
+  if (!m) throw new Error('Elige quien atiende');
+  const id = parseInt(m[2]);
+  if (m[1] === 'd') {
+    const d = await prisma.doctor.findFirst({ where: { id, active: true }, select: { id: true } });
+    if (!d) throw new Error('Doctor no encontrado o inactivo');
+    return { dentistId: null, doctorId: d.id };
+  }
+  const u = await prisma.user.findFirst({ where: { id, active: true, role: { in: ['DENTIST', 'ADMIN'] } }, select: { id: true } });
+  if (!u) throw new Error('Odontologo no encontrado o inactivo');
+  return { dentistId: u.id, doctorId: null };
+}
+
+// La pantalla siempre lee "dentist": si no hay usuario, se muestra el doctor.
+const present = (a) => ({ ...a, dentist: a.dentist || a.doctor || null, attendantKey: a.doctorId ? `d:${a.doctorId}` : `u:${a.dentistId}` });
 
 // Busca una cita que choque con el horario pedido.
 // Choca si es el mismo odontologo o el mismo paciente, y los horarios se traslapan.
-async function findConflict({ date, duration, dentistId, patientId, excludeId }) {
+async function findConflict({ date, duration, dentistId = null, doctorId = null, patientId, excludeId }) {
   const start = date;
   const end = new Date(date.getTime() + duration * 60000);
 
@@ -28,7 +47,7 @@ async function findConflict({ date, duration, dentistId, patientId, excludeId })
     where: {
       status: { not: 'CANCELLED' },
       id: excludeId ? { not: excludeId } : undefined,
-      OR: [{ dentistId }, { patientId }],
+      OR: [dentistId ? { dentistId } : { doctorId }, { patientId }],
       // Ventana amplia; el calculo exacto se hace abajo
       date: { gte: new Date(start.getTime() - 24 * HOUR), lt: end }
     },
@@ -38,7 +57,7 @@ async function findConflict({ date, duration, dentistId, patientId, excludeId })
   for (const a of candidates) {
     const aEnd = new Date(a.date.getTime() + a.duration * 60000);
     if (a.date < end && aEnd > start) {
-      const who = a.dentistId === dentistId
+      const who = (dentistId ? a.dentistId === dentistId : a.doctorId === doctorId)
         ? `El odontólogo ya tiene una cita de ${localTime(a.date)} a ${localTime(aEnd)}`
         : `El paciente ya tiene una cita de ${localTime(a.date)} a ${localTime(aEnd)}`;
       return who;
@@ -69,7 +88,7 @@ router.get('/', auth, async (req, res) => {
       include,
       orderBy: { date: 'asc' }
     });
-    res.json(appointments);
+    res.json(appointments.map(present));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -78,12 +97,19 @@ router.get('/', auth, async (req, res) => {
 // GET /api/appointments/dentists  (lista de odontologos para el formulario)
 router.get('/dentists', auth, async (req, res) => {
   try {
-    const dentists = await prisma.user.findMany({
-      where: { role: { in: ['DENTIST', 'ADMIN'] }, active: true },
-      select: { id: true, name: true, role: true },
-      orderBy: { name: 'asc' }
-    });
-    res.json(dentists);
+    const [users, doctors] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: { in: ['DENTIST', 'ADMIN'] }, active: true },
+        select: { id: true, name: true, role: true }
+      }),
+      prisma.doctor.findMany({ where: { active: true }, select: { id: true, name: true } })
+    ]);
+    // key: u:ID (con usuario) o d:ID (sin usuario)
+    const list = [
+      ...users.map(u => ({ ...u, key: `u:${u.id}`, hasUser: true })),
+      ...doctors.map(d => ({ ...d, key: `d:${d.id}`, hasUser: false, role: 'DOCTOR' }))
+    ].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    res.json(list);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -93,11 +119,10 @@ router.get('/dentists', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const patientId = parseInt(req.body.patientId);
-    const dentistId = parseInt(req.body.dentistId);
     const date = new Date(req.body.date);
     const duration = req.body.duration ? parseInt(req.body.duration) : 30;
 
-    if (!patientId || !dentistId || isNaN(date.getTime())) {
+    if (!patientId || !req.body.dentistId || isNaN(date.getTime())) {
       return res.status(400).json({ error: 'Paciente, odontólogo y fecha son requeridos' });
     }
     if (isNaN(duration) || duration < 5 || duration > 480) {
@@ -107,15 +132,16 @@ router.post('/', auth, async (req, res) => {
     const patient = await prisma.patient.findFirst({ where: { id: patientId, deletedAt: null }, select: { id: true } });
     if (!patient) return res.status(400).json({ error: 'Paciente no encontrado' });
 
-    const conflict = await findConflict({ date, duration, dentistId, patientId });
+    const who = await parseAttendant(req.body.dentistId);
+    const conflict = await findConflict({ date, duration, ...who, patientId });
     if (conflict) return res.status(409).json({ error: conflict });
 
     const appointment = await prisma.appointment.create({
-      data: { patientId, dentistId, date, duration, notes: req.body.notes || null },
+      data: { patientId, ...who, date, duration, notes: req.body.notes || null },
       include
     });
     const followUps = await syncFollowUps(appointment);
-    res.status(201).json({ ...appointment, followUpsClosed: followUps.closed });
+    res.status(201).json({ ...present(appointment), followUpsClosed: followUps.closed });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -144,7 +170,7 @@ router.put('/:id', auth, async (req, res) => {
         return res.status(400).json({ error: 'La duración debe ser de 5 a 480 minutos' });
       }
     }
-    if (req.body.dentistId !== undefined) data.dentistId = parseInt(req.body.dentistId);
+    if (req.body.dentistId !== undefined) Object.assign(data, await parseAttendant(req.body.dentistId));
     if (req.body.patientId !== undefined) data.patientId = parseInt(req.body.patientId);
 
     // Revisar choques con el resultado final, si la cita no queda cancelada
@@ -154,6 +180,7 @@ router.put('/:id', auth, async (req, res) => {
         date: final.date,
         duration: final.duration,
         dentistId: final.dentistId,
+        doctorId: final.doctorId,
         patientId: final.patientId,
         excludeId: id
       });
@@ -162,7 +189,7 @@ router.put('/:id', auth, async (req, res) => {
 
     const appointment = await prisma.appointment.update({ where: { id }, data, include });
     const followUps = await syncFollowUps(appointment);
-    res.json({ ...appointment, followUpsClosed: followUps.closed, followUpsReopened: followUps.reopened });
+    res.json({ ...present(appointment), followUpsClosed: followUps.closed, followUpsReopened: followUps.reopened });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

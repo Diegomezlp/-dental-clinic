@@ -32,6 +32,8 @@ export const MODULES = [
   { key: 'inventory', to: '/inventory', icon: '📦', name: 'Inventario',
     roles: ['ADMIN', 'DENTIST', 'ASSISTANT'],
     what: 'Insumos, entradas y salidas, proveedores y aviso de poco stock.' },
+  { key: 'doctors', to: '/doctors', icon: '\u{1FA7A}', name: 'Doctores', roles: ['ADMIN', 'DENTIST'],
+    what: 'Doctores que atienden pero no tienen usuario.' },
   { key: 'users', to: '/users', icon: '🔐', name: 'Usuarios', roles: ['ADMIN'],
     what: 'Quién entra al sistema, qué puede hacer y qué cambió cada quien.' },
   { key: 'help', to: '/help', icon: '❓', name: 'Ayuda', roles: ALL,

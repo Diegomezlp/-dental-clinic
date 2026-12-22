@@ -10,6 +10,7 @@ import Quotes from './pages/Quotes';
 import Finance from './pages/Finance';
 import Inventory from './pages/Inventory';
 import Users from './pages/Users';
+import Doctors from './pages/Doctors';
 import PatientDetail from './pages/PatientDetail';
 import FollowUps from './pages/FollowUps';
 import Help from './pages/Help';
@@ -44,6 +45,7 @@ export default function App() {
         <Route path="inventory" element={<Inventory />} />
         <Route path="followups" element={<FollowUps />} />
         <Route path="help" element={<Help />} />
+        <Route path="doctors" element={<Doctors />} />
         <Route path="users" element={<Users />} />
       </Route>
     </Routes>

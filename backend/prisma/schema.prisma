@@ -291,12 +291,14 @@ model Appointment {
   status      AppointmentStatus @default(SCHEDULED)
   notes       String?
   patientId   Int
-  dentistId   Int
+  dentistId   Int?
+  doctorId    Int?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
   patient Patient @relation(fields: [patientId], references: [id])
-  dentist User    @relation(fields: [dentistId], references: [id])
+  dentist User?   @relation(fields: [dentistId], references: [id])
+  doctor  Doctor? @relation(fields: [doctorId], references: [id])
   quotes  Quote[]
 }
 
@@ -446,4 +448,32 @@ model ClinicalNote {
   patient Patient @relation(fields: [patientId], references: [id])
 
   @@index([patientId, type])
+}
+
+// Doctor que atiende pero NO entra al sistema (sin usuario ni contrasena).
+model Doctor {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  specialty String?
+  phone     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  appointments Appointment[]
+}
+
+// Historial de cambios de nombre del inventario, con el motivo.
+model InventoryChange {
+  id        Int      @id @default(autoincrement())
+  itemId    Int
+  oldName   String
+  newName   String
+  reason    String
+  userId    Int?
+  userName  String
+  role      String
+  createdAt DateTime @default(now())
+
+  @@index([itemId])
 }

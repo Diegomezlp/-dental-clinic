@@ -96,22 +96,52 @@ router.post('/items', auth, async (req, res) => {
 // PUT /api/inventory/items/:id  { name?, unit?, minStock?, supplierId?, active? }
 router.put('/items/:id', auth, async (req, res) => {
   try {
+    const id = toInt(req.params.id);
     const data = {};
-    if (req.body.name !== undefined) data.name = String(req.body.name).trim();
+    let rename = null;
+    if (req.body.name !== undefined) {
+      const name = String(req.body.name).trim();
+      const current = await prisma.inventoryItem.findUnique({ where: { id }, select: { name: true } });
+      if (!current) return res.status(404).json({ error: 'Insumo no encontrado' });
+      if (name !== current.name) {
+        // Cambiar el nombre: solo ADMIN y DENTIST, con motivo. Queda en el historial.
+        if (!['ADMIN', 'DENTIST'].includes(req.user.role)) {
+          return res.status(403).json({ error: 'Solo el administrador y el odontologo pueden cambiar el nombre' });
+        }
+        if (name.length < 2 || name.length > 120) return res.status(400).json({ error: 'El nombre debe tener de 2 a 120 letras' });
+        const reason = String(req.body.reason ?? '').trim();
+        if (reason.length < 5 || reason.length > 300) {
+          return res.status(400).json({ error: 'Escribe el motivo (de 5 a 300 letras). Queda guardado en el historial.' });
+        }
+        data.name = name;
+        rename = { itemId: id, oldName: current.name, newName: name, reason, userId: req.user.id, userName: req.user.name, role: req.user.role };
+      }
+    }
     if (req.body.unit !== undefined) data.unit = req.body.unit;
     if (req.body.minStock !== undefined) data.minStock = Math.max(0, toInt(req.body.minStock));
     if (req.body.supplierId !== undefined) data.supplierId = req.body.supplierId ? toInt(req.body.supplierId) : null;
     if (req.body.active !== undefined) data.active = Boolean(req.body.active);
     const salePrice = parsePrice(req.body.salePrice);
     if (salePrice !== undefined) data.salePrice = salePrice;
-    const item = await prisma.inventoryItem.update({
-      where: { id: toInt(req.params.id) },
-      data,
-      include: { supplier: true }
+    const item = await prisma.$transaction(async (tx) => {
+      const updated = await tx.inventoryItem.update({ where: { id }, data, include: { supplier: true } });
+      if (rename) await tx.inventoryChange.create({ data: rename });
+      return updated;
     });
     res.json(item);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.code === 'P2002' ? 'Ya existe un insumo con ese nombre' : err.message });
+  }
+});
+
+// GET /api/inventory/items/changes   -> historial de cambios de nombre (solo ADMIN y DENTIST)
+router.get('/items/changes', auth, async (req, res) => {
+  if (!['ADMIN', 'DENTIST'].includes(req.user.role)) return res.status(403).json({ error: 'No tienes permiso para esta accion' });
+  try {
+    const where = req.query.itemId ? { itemId: toInt(req.query.itemId) } : {};
+    res.json(await prisma.inventoryChange.findMany({ where, orderBy: { createdAt: 'desc' }, take: 300 }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
