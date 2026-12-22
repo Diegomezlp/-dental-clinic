@@ -3,7 +3,7 @@ import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { MODULES, ROLE_NAMES } from '../services/modules';
 
-const MENU = MODULES.map(m => ({ to: m.to, end: m.end, roles: m.roles, label: `${m.icon} ${m.name}` }));
+const MENU = MODULES.map(m => ({ to: m.to, end: m.end, roles: m.roles, label: m.name }));
 
 export default function Layout() {
   const navigate = useNavigate();
@@ -21,8 +21,8 @@ export default function Layout() {
   };
 
   const navClass = ({ isActive }) =>
-    `block px-4 py-3 md:py-2 rounded-lg transition-colors ${
-      isActive ? 'bg-dental-600 text-white' : 'text-gray-600 hover:bg-dental-50'
+    `block px-4 py-3 md:py-2 rounded-md transition-colors ${
+      isActive ? 'bg-dental-50 text-dental-700 font-medium' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-800'
     }`;
 
   return (
@@ -31,7 +31,7 @@ export default function Layout() {
       <header className="md:hidden flex items-center justify-between bg-white shadow px-4 py-3 shrink-0">
         <button onClick={() => setOpen(true)} aria-label="Abrir menú"
           className="text-2xl px-2 py-1 rounded-lg hover:bg-gray-100">☰</button>
-        <h1 className="text-lg font-bold text-dental-700">🦷 Clínica Dental</h1>
+        <img src="/logo-risus.png" alt="RISUS Clínica Dental Familiar" className="h-10" />
         <span className="w-10" />
       </header>
 
@@ -45,7 +45,7 @@ export default function Layout() {
         md:static md:translate-x-0 md:z-auto`}>
         <div className="p-6 border-b flex items-start justify-between">
           <div>
-            <h1 className="text-xl font-bold text-dental-700">🦷 Clínica Dental</h1>
+            <img src="/logo-risus.png" alt="RISUS Clínica Dental Familiar" className="w-36 mb-4" />
             <p className="text-sm text-gray-700 mt-1">{user.name}</p>
             <p className="text-xs text-gray-400">{ROLE_NAMES[user.role] || user.role}</p>
           </div>

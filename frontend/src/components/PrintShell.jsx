@@ -43,7 +43,7 @@ export default function PrintShell({ title, number, fileName, loading, error, ch
           <>
             <header className="flex justify-between items-start border-b-2 border-dental-600 pb-4 mb-6">
               <div>
-                <h1 className="text-2xl font-bold text-dental-700">🦷 {clinic.name}</h1>
+                <img src="/logo-risus.png" alt="RISUS" className="h-20 mb-2" />
                 {clinic.address && <p className="text-sm text-gray-600">{clinic.address}</p>}
                 <p className="text-sm text-gray-600">
                   {[clinic.phone && `Tel. ${clinic.phone}`, clinic.email].filter(Boolean).join(' · ')}

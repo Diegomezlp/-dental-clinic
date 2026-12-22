@@ -35,3 +35,30 @@
     overflow-y: auto;
   }
 }
+
+/* ---------- Estilo minimalista (RISUS) ---------- */
+/* Sin sombras pesadas: fondo claro, lineas finas y mucho espacio */
+body {
+  background: #fafbfb;
+  color: #1f2937;
+  -webkit-font-smoothing: antialiased;
+}
+.bg-gray-100 { background-color: #fafbfb; }
+.shadow, .shadow-md, .shadow-lg {
+  box-shadow: 0 0 0 1px #e8edee;
+}
+.shadow-xl {
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+.hover\:shadow-md:hover {
+  box-shadow: 0 0 0 1px #08a6a9;
+}
+.rounded-xl, .rounded-2xl { border-radius: 0.625rem; }
+h2 { letter-spacing: -0.01em; }
+/* Botones principales: planos, sin efecto */
+button.bg-dental-600, a.bg-dental-600 { box-shadow: none; }
+/* Foco discreto */
+input:focus, select:focus, textarea:focus { outline: none; border-color: #08a6a9; }
+/* Fondos de color fuertes -> suaves */
+.bg-blue-100 { background-color: #eaf5f5; }
+.text-blue-700 { color: #067477; }
