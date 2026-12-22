@@ -52,8 +52,12 @@ app.use('/api/dashboard', auth, auth.access(ALL), require('./routes/dashboard'))
 app.use('/api/odontogram', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/odontogram'));
 // Ven: administrador, odontologo y recepcion. Editan precios y seguimientos: administrador y odontologo.
 app.use('/api/treatments', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST'], ['ADMIN', 'DENTIST']), require('./routes/treatments'));
-app.use('/api/quotes', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/quotes'));
-app.use('/api/finance', auth, auth.access(['ADMIN', 'RECEPTIONIST']), require('./routes/finance'));
+// Ven: administrador, odontologo, recepcion y asistente (el asistente solo para cobrar). Crean y cambian: sin el asistente.
+app.use('/api/quotes', auth, auth.access(['ADMIN', 'DENTIST', 'RECEPTIONIST', 'ASSISTANT'], ['ADMIN', 'DENTIST', 'RECEPTIONIST']), require('./routes/quotes'));
+// Finanzas completas: administrador y recepcion. Cobrar (registrar un pago): tambien odontologo y asistente.
+const financeFull = auth.access(['ADMIN', 'RECEPTIONIST']);
+const chargeOnly = auth.access(['ADMIN', 'DENTIST', 'ASSISTANT', 'RECEPTIONIST']);
+app.use('/api/finance', auth, (req, res, next) => (req.method === 'POST' && req.path === '/payments' ? chargeOnly : financeFull)(req, res, next), require('./routes/finance'));
 app.use('/api/inventory', auth, auth.access(['ADMIN', 'DENTIST', 'ASSISTANT']), require('./routes/inventory'));
 app.use('/api/users', auth, auth.access(['ADMIN']), require('./routes/users'));
 app.use('/api/clinic', auth, auth.access(ALL), require('./routes/clinic'));

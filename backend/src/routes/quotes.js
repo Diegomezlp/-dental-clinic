@@ -28,6 +28,18 @@ const shape = (q) => ({
   }))
 });
 
+// Quien ve lo cobrado (y puede cobrar)
+const MONEY_ROLES = ['ADMIN', 'RECEPTIONIST', 'DENTIST', 'ASSISTANT'];
+const PAY_FIELDS = { select: { id: true, amount: true, method: true, createdAt: true }, orderBy: { id: 'asc' } };
+
+// Agrega total y lo cobrado. Sin permiso: paid es null y payments queda vacio.
+const withMoney = (q, canMoney) => {
+  const { payments = [], ...rest } = q;
+  const total = q.items.reduce((s, i) => s + i.price * i.quantity, 0);
+  const paid = canMoney ? payments.reduce((s, p) => s + p.amount, 0) : null;
+  return { ...shape(rest), total, paid, payments: canMoney ? payments : [] };
+};
+
 const qty = (v) => {
   const n = v ? parseInt(v) : 1;
   return isNaN(n) ? 1 : Math.min(Math.max(1, n), 10000);
@@ -39,12 +51,13 @@ router.get('/', auth, async (req, res) => {
     const where = {};
     if (req.query.patientId) where.patientId = parseInt(req.query.patientId);
     if (req.query.status) where.status = req.query.status;
+    const canMoney = MONEY_ROLES.includes(req.user.role);
     const quotes = await prisma.quote.findMany({
       where,
-      include,
+      include: { ...include, ...(canMoney ? { payments: PAY_FIELDS } : {}) },
       orderBy: { createdAt: 'desc' }
     });
-    res.json(quotes.map(shape));
+    res.json(quotes.map(q => withMoney(q, canMoney)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -69,18 +82,14 @@ router.get('/:id', auth, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
-    const canMoney = ['ADMIN', 'RECEPTIONIST'].includes(req.user.role);
+    const canMoney = MONEY_ROLES.includes(req.user.role);
 
     const quote = await prisma.quote.findUnique({
       where: { id },
-      include: { ...include, payments: canMoney }
+      include: { ...include, ...(canMoney ? { payments: PAY_FIELDS } : {}) }
     });
     if (!quote) return res.status(404).json({ error: 'Presupuesto no encontrado' });
-
-    const { payments, ...rest } = quote;
-    const total = quote.items.reduce((s, i) => s + i.price * i.quantity, 0);
-    const paid = canMoney ? payments.reduce((s, p) => s + p.amount, 0) : null;
-    res.json({ ...shape(rest), total, paid });
+    res.json(withMoney(quote, canMoney));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

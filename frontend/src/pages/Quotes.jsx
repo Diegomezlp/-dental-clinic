@@ -18,7 +18,29 @@ const newTreatment = () => ({ kind: 'T', treatmentId: '', tooth: '', quantity: 1
 const newProduct = () => ({ kind: 'P', inventoryItemId: '', quantity: 1 });
 const when = (iso) => new Date(iso).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
 
+const METHODS = { CASH: 'Efectivo', CARD: 'Tarjeta', TRANSFER: 'Transferencia' };
+const me = () => JSON.parse(localStorage.getItem('user') || '{}').role;
+
 export default function Quotes() {
+  // Cobran: administrador, odontologo, asistente y recepcion. El asistente solo cobra (no crea ni cambia presupuestos).
+  const canCharge = ['ADMIN', 'DENTIST', 'ASSISTANT', 'RECEPTIONIST'].includes(me());
+  const canWrite = ['ADMIN', 'DENTIST', 'RECEPTIONIST'].includes(me());
+  const [payFor, setPayFor] = useState(null); // { q, amount, method, notes, busy, error }
+  const openPay = (q) => setPayFor({ q, amount: String(Math.round((total(q) - (q.paid || 0)) * 100) / 100), method: 'CASH', notes: '', busy: false, error: '' });
+  const savePay = async (e) => {
+    e.preventDefault();
+    setPayFor({ ...payFor, busy: true, error: '' });
+    try {
+      await api.post('/finance/payments', { patientId: payFor.q.patientId, quoteId: payFor.q.id, amount: payFor.amount, method: payFor.method, notes: payFor.notes });
+      const id = payFor.q.id;
+      setPayFor(null);
+      await load();
+      window.open(`/print/quote/`, '_blank');
+    } catch (err) {
+      setPayFor(p => ({ ...p, busy: false, error: err.response?.data?.error || err.message }));
+    }
+  };
+
   const [sp, setSp] = useSearchParams();
   const fromAppt = sp.get('new') === '1';
 
@@ -133,10 +155,10 @@ export default function Quotes() {
             <option value="">Todos los pacientes</option>
             {patients.map(p => <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>)}
           </select>
-          <button onClick={() => (showForm ? closeForm() : setShowForm(true))}
+          {canWrite && <button onClick={() => (showForm ? closeForm() : setShowForm(true))}
             className="bg-dental-600 text-white px-4 py-2 rounded-lg hover:bg-dental-700">
             + Nuevo presupuesto
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -257,14 +279,22 @@ export default function Quotes() {
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <a href={`/print/quote/${q.id}`} target="_blank" rel="noopener noreferrer"
-                    className="px-3 py-1 rounded-lg border text-sm text-dental-700 hover:bg-dental-50">
-                    🖨️ PDF
-                  </a>
+                  {q.paid > 0 && (
+                    <a href={`/print/quote/${q.id}`} target="_blank" rel="noopener noreferrer"
+                      className="px-3 py-1 rounded-lg border text-sm text-dental-700 hover:bg-dental-50">
+                      Recibo PDF
+                    </a>
+                  )}
+                  {canCharge && ['ACCEPTED', 'COMPLETED'].includes(q.status) && total(q) - (q.paid || 0) > 0.001 && (
+                    <button onClick={() => openPay(q)}
+                      className="px-3 py-1 rounded-lg bg-green-600 text-white text-sm hover:bg-green-700">
+                      Cobrar
+                    </button>
+                  )}
                   <span className={`px-3 py-1 rounded-full text-xs font-medium ${STATUS[q.status].cls}`}>
                     {STATUS[q.status].text}
                   </span>
-                  <select value={q.status} onChange={(e) => setStatus(q.id, e.target.value)}
+                  <select value={q.status} disabled={!canWrite} onChange={(e) => setStatus(q.id, e.target.value)}
                     className="border rounded-lg px-2 py-1 text-sm">
                     {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.text}</option>)}
                   </select>
@@ -279,7 +309,7 @@ export default function Quotes() {
                     return (
                       <tr key={i.id} className="border-b last:border-0">
                         <td className="py-1 w-8">
-                          <input type="checkbox" checked={i.done} onChange={() => toggleDone(i)}
+                          <input type="checkbox" checked={i.done} disabled={!canWrite} onChange={() => toggleDone(i)}
                             title={product ? 'Marcar como entregado (descuenta del inventario)' : 'Marcar como realizado'} />
                         </td>
                         <td className={`py-1 ${i.done ? 'line-through text-gray-400' : ''}`}>
@@ -312,6 +342,35 @@ export default function Quotes() {
           );
         })}
       </div>
+      {payFor && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50" onClick={() => setPayFor(null)}>
+          <form onSubmit={savePay} className="bg-white rounded-xl shadow-xl p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-1">Cobrar presupuesto #{payFor.q.id}</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              {payFor.q.patient.firstName} {payFor.q.patient.lastName}. Total {money(total(payFor.q))}, pagado {money(payFor.q.paid || 0)}, saldo {money(total(payFor.q) - (payFor.q.paid || 0))}.
+            </p>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Monto (Q)</label>
+            <input required type="number" min="0.01" step="0.01" value={payFor.amount}
+              onChange={(e) => setPayFor({ ...payFor, amount: e.target.value })}
+              className="w-full border rounded-lg px-3 py-2 mb-3" />
+            <label className="block text-sm font-medium text-gray-700 mb-1">Forma de pago</label>
+            <select value={payFor.method} onChange={(e) => setPayFor({ ...payFor, method: e.target.value })}
+              className="w-full border rounded-lg px-3 py-2 mb-3">
+              {Object.entries(METHODS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Notas</label>
+            <input value={payFor.notes} onChange={(e) => setPayFor({ ...payFor, notes: e.target.value })}
+              className="w-full border rounded-lg px-3 py-2" />
+            {payFor.error && <p className="text-red-600 text-sm mt-3">{payFor.error}</p>}
+            <div className="flex gap-3 mt-5">
+              <button disabled={payFor.busy} className="bg-green-600 text-white px-5 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50">
+                {payFor.busy ? 'Guardando...' : 'Cobrar y abrir recibo'}
+              </button>
+              <button type="button" onClick={() => setPayFor(null)} className="px-5 py-2 rounded-lg border hover:bg-gray-50">Cancelar</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

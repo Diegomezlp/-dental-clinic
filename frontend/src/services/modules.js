@@ -25,7 +25,7 @@ export const MODULES = [
     roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'],
     what: 'Lista de precios y cada cuánto vuelve el paciente.' },
   { key: 'quotes', to: '/quotes', icon: '🧾', name: 'Presupuestos',
-    roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST'],
+    roles: ['ADMIN', 'DENTIST', 'RECEPTIONIST', 'ASSISTANT'],
     what: 'Qué se le hará al paciente y cuánto cuesta. Aquí se marca lo realizado.' },
   { key: 'finance', to: '/finance', icon: '💰', name: 'Finanzas', roles: ['ADMIN', 'RECEPTIONIST'],
     what: 'Cobros, abonos, lo que se debe y los gastos de la clínica.' },
