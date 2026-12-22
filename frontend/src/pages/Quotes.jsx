@@ -128,6 +128,11 @@ export default function Quotes() {
   const toggleDone = async (item) => {
     try {
       const { data } = await api.put(`/quotes/items/${item.id}/done`, { done: !item.done });
+      if (data.supplyWarnings?.length) {
+        alert('Faltaron insumos en el inventario. Se descontó lo que había:\n' +
+          data.supplyWarnings.map(w => `- ${w.name}: se necesitaban ${w.needed} ${w.unit}, se descontaron ${w.used}`).join('\n') +
+          '\nRevisa la existencia en Inventario.');
+      }
       if (!item.done && data.followUp?.status === 'PENDING') {
         const due = new Date(new Date(data.followUp.dueDate).getTime() + 6 * 3600e3)
           .toLocaleDateString('es', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' });
