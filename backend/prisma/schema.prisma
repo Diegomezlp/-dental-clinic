@@ -112,6 +112,8 @@ model InventoryItem {
   movements StockMovement[]
   quoteItems QuoteItem[]
   restocks   RestockRequest[]
+  treatmentSupplies TreatmentSupply[]
+  usages            QuoteItemUsage[]
 }
 
 enum MovementType {
@@ -125,6 +127,8 @@ enum MovementSource {
   SALE
   SALE_RETURN
   CORRECTION
+  USAGE
+  USAGE_RETURN
 }
 
 // El historial de movimientos no se borra ni se edita. Un error se corrige con un movimiento nuevo
@@ -168,6 +172,34 @@ model Treatment {
 
   items     QuoteItem[]
   followUps FollowUp[]
+  supplies  TreatmentSupply[]
+}
+
+// Insumos que gasta un tratamiento cada vez que se realiza (cantidad por una realizacion).
+model TreatmentSupply {
+  id          Int @id @default(autoincrement())
+  treatmentId Int
+  itemId      Int
+  quantity    Int
+
+  treatment Treatment     @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  item      InventoryItem @relation(fields: [itemId], references: [id])
+
+  @@unique([treatmentId, itemId])
+}
+
+// Lo que realmente se descontó del inventario al realizar una linea de presupuesto.
+// Sirve para devolver exactamente eso si se desmarca, aunque el tratamiento haya cambiado despues.
+model QuoteItemUsage {
+  id          Int @id @default(autoincrement())
+  quoteItemId Int
+  itemId      Int
+  quantity    Int
+
+  quoteItem QuoteItem     @relation(fields: [quoteItemId], references: [id], onDelete: Cascade)
+  item      InventoryItem @relation(fields: [itemId], references: [id])
+
+  @@unique([quoteItemId, itemId])
 }
 
 enum TreatmentAction {
@@ -234,6 +266,7 @@ model QuoteItem {
   inventoryItem InventoryItem? @relation(fields: [inventoryItemId], references: [id])
   followUp      FollowUp?
   restock       RestockRequest?
+  usages        QuoteItemUsage[]
 }
 
 enum RestockStatus {

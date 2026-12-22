@@ -226,7 +226,7 @@ router.post('/movements/:id/reverse', auth, mayCorrect, async (req, res) => {
       if (!m) throw Object.assign(new Error('Movimiento no encontrado'), { status: 404 });
       if (m.reversesId) throw Object.assign(new Error('Este movimiento ya es una anulación. Si te equivocaste, haz un ajuste de existencia.'), { status: 409 });
       if (m.reversal) throw Object.assign(new Error('Este movimiento ya fue anulado.'), { status: 409 });
-      const fromQuote = m.source === 'SALE' || m.source === 'SALE_RETURN' || /^(Venta|Devoluci)/.test(m.notes || '');
+      const fromQuote = ['SALE', 'SALE_RETURN', 'USAGE', 'USAGE_RETURN'].includes(m.source) || /^(Venta|Devoluci|Uso en)/.test(m.notes || '');
       if (fromQuote) {
         throw Object.assign(new Error('Este movimiento viene de un presupuesto. Corrígelo desmarcando "entregado" en el presupuesto.'), { status: 409 });
       }

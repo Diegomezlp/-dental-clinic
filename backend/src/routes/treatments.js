@@ -38,8 +38,35 @@ function readReason(body) {
 }
 
 const snapshotOf = (t) => JSON.stringify({
-  name: t.name, price: t.price, active: t.active, followUpValue: t.followUpValue, followUpUnit: t.followUpUnit
+  name: t.name, price: t.price, active: t.active, followUpValue: t.followUpValue, followUpUnit: t.followUpUnit,
+  supplies: (t.supplies || []).map(s => ({ itemId: s.itemId, name: s.item?.name, quantity: s.quantity }))
 });
+
+// Insumos que gasta el tratamiento (con nombre, unidad y existencia para mostrar)
+const withSupplies = { supplies: { include: { item: { select: { id: true, name: true, unit: true, stock: true, active: true } } }, orderBy: { id: 'asc' } } };
+
+// Lee la lista de insumos del cuerpo: [{ itemId, quantity }]. Devuelve undefined si no se mando.
+// Lista vacia = el tratamiento no gasta insumos.
+async function parseSupplies(body) {
+  if (body.supplies === undefined) return undefined;
+  if (!Array.isArray(body.supplies)) throw new Error('Los insumos no son v\u00e1lidos');
+  if (body.supplies.length > 30) throw new Error('Son demasiados insumos (m\u00e1ximo 30)');
+  const seen = new Set();
+  const list = body.supplies.map((s) => {
+    const itemId = parseInt(s.itemId);
+    const quantity = Number(s.quantity);
+    if (isNaN(itemId)) throw new Error('Elige el insumo en cada l\u00ednea');
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) throw new Error('La cantidad de cada insumo debe ser un n\u00famero entero de 1 a 10000');
+    if (seen.has(itemId)) throw new Error('Un insumo est\u00e1 repetido');
+    seen.add(itemId);
+    return { itemId, quantity };
+  });
+  const found = await prisma.inventoryItem.findMany({ where: { id: { in: list.map(l => l.itemId) } }, select: { id: true, name: true, active: true } });
+  if (found.length !== list.length) throw new Error('Alg\u00fan insumo no existe en el inventario');
+  return list;
+}
+
+const suppliesText = (list) => (list.length ? list.map(s => `${s.name} x${s.quantity}`).join(', ') : 'ninguno');
 
 const log = (tx, req, t, action, reason, details) =>
   tx.treatmentChange.create({
@@ -64,7 +91,7 @@ const onlyEditors = (req, res, next) =>
 // GET /api/treatments
 router.get('/', auth, async (req, res) => {
   try {
-    const treatments = await prisma.treatment.findMany({ orderBy: { name: 'asc' } });
+    const treatments = await prisma.treatment.findMany({ include: withSupplies, orderBy: { name: 'asc' } });
     res.json(treatments);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -90,8 +117,10 @@ router.post('/', auth, async (req, res) => {
     if (!name || isNaN(price) || price < 0) {
       return res.status(400).json({ error: 'Nombre y precio validos son requeridos' });
     }
+    const supplies = (await parseSupplies(req.body)) || [];
     const treatment = await prisma.treatment.create({
-      data: { name, price, ...parseFollowUp(req.body) }
+      data: { name, price, ...parseFollowUp(req.body), supplies: { create: supplies } },
+      include: withSupplies
     });
     res.status(201).json(treatment);
   } catch (err) {
@@ -107,7 +136,7 @@ router.put('/:id', auth, async (req, res) => {
     if (isNaN(id)) return res.status(400).json({ error: 'Número no válido' });
     const reason = readReason(req.body);
 
-    const current = await prisma.treatment.findUnique({ where: { id } });
+    const current = await prisma.treatment.findUnique({ where: { id }, include: withSupplies });
     if (!current) return res.status(404).json({ error: 'Tratamiento no encontrado' });
 
     // Que cambia de verdad
@@ -137,13 +166,29 @@ router.put('/:id', auth, async (req, res) => {
       lines.push(`Estado: ${current.active ? 'Activo' : 'Oculto'} → ${data.active ? 'Activo' : 'Oculto'}`);
     }
 
+    // Insumos: se compara con lo que hay y solo se cambia si es distinto
+    let newSupplies;
+    const sent = await parseSupplies(req.body);
+    if (sent !== undefined) {
+      const key = (l) => l.map(s => `${s.itemId}:${s.quantity}`).sort().join('|');
+      if (key(sent) !== key(current.supplies)) {
+        const names = new Map((await prisma.inventoryItem.findMany({ where: { id: { in: sent.map(s => s.itemId) } }, select: { id: true, name: true } })).map(i => [i.id, i.name]));
+        newSupplies = sent;
+        lines.push(`Insumos: ${suppliesText(current.supplies.map(s => ({ name: s.item.name, quantity: s.quantity })))} \u2192 ${suppliesText(sent.map(s => ({ name: names.get(s.itemId), quantity: s.quantity })))}`);
+      }
+    }
+
     if (lines.length === 0) return res.status(400).json({ error: 'No hay cambios que guardar' });
 
-    const onlyActive = Object.keys(data).length === 1 && 'active' in data;
+    const onlyActive = Object.keys(data).length === 1 && 'active' in data && !newSupplies;
     const action = onlyActive ? (data.active ? 'ACTIVATE' : 'DEACTIVATE') : 'UPDATE';
 
     const updated = await prisma.$transaction(async (tx) => {
-      const t = await tx.treatment.update({ where: { id }, data });
+      if (newSupplies) {
+        await tx.treatmentSupply.deleteMany({ where: { treatmentId: id } });
+        await tx.treatmentSupply.createMany({ data: newSupplies.map(s => ({ treatmentId: id, ...s })) });
+      }
+      const t = await tx.treatment.update({ where: { id }, data, include: withSupplies });
       await log(tx, req, current, action, reason, lines.join('\n'));
       return t;
     });

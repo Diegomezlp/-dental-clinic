@@ -3,6 +3,7 @@ import api from '../services/api';
 import SearchBox from '../components/SearchBox';
 import ReasonModal from '../components/ReasonModal';
 import { matches } from '../services/search';
+import SuppliesEditor, { suppliesBody, suppliesValid, fromTreatment, suppliesText } from '../components/SuppliesEditor';
 
 const UNITS = { DAY: 'días', WEEK: 'semanas', MONTH: 'meses' };
 const UNIT_ONE = { DAY: 'día', WEEK: 'semana', MONTH: 'mes' };
@@ -39,7 +40,7 @@ function previewDate(value, unit) {
 }
 
 const input = 'w-full border rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-dental-500';
-const emptyForm = { name: '', price: '', followUpValue: '', followUpUnit: 'MONTH' };
+const emptyForm = { name: '', price: '', followUpValue: '', followUpUnit: 'MONTH', supplies: [] };
 
 // Cuadro para elegir cada cuanto vuelve el paciente: numero + dia/semana/mes, con ejemplo en vivo
 function IntervalPicker({ value, unit, onChange }) {
@@ -97,14 +98,19 @@ export default function Treatments() {
 
   const load = () => api.get('/treatments').then(r => setTreatments(r.data)).catch(console.error);
   const loadChanges = () => canEdit && api.get('/treatments/changes').then(r => setChanges(r.data)).catch(console.error);
-  useEffect(() => { load(); loadChanges(); }, []);
+  const [invItems, setInvItems] = useState([]); // insumos del inventario (solo quien edita)
+  useEffect(() => {
+    load(); loadChanges();
+    if (canEdit) api.get('/inventory/items').then(r => setInvItems(r.data)).catch(() => {});
+  }, []);
   useEffect(() => { setTerm(''); }, [tab]);
 
   const add = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await api.post('/treatments', form);
+      if (!suppliesValid(form.supplies)) { alert('Revisa los insumos: cada uno con cantidad entera y sin repetir.'); setSaving(false); return; }
+      await api.post('/treatments', { ...form, supplies: suppliesBody(form.supplies) });
       setForm(emptyForm);
       load();
     } catch (err) {
@@ -120,7 +126,8 @@ export default function Treatments() {
     name: t.name,
     price: String(t.price),
     value: t.followUpValue ? String(t.followUpValue) : '',
-    unit: t.followUpUnit || 'MONTH'
+    unit: t.followUpUnit || 'MONTH',
+    supplies: fromTreatment(t)
   });
 
   // Que cambia de verdad (solo se manda eso)
@@ -142,11 +149,19 @@ export default function Treatments() {
         : `Cada ${editFor.value} ${Number(editFor.value) === 1 ? UNIT_ONE[editFor.unit] : UNITS[editFor.unit]}`;
       lines.push(`Seguimiento: ${followUpText(t)} → ${after}`);
     }
+    const key = (l) => l.map(s => `${s.itemId}:${Number(s.quantity)}`).sort().join('|');
+    const before = fromTreatment(t);
+    const after = editFor.supplies.filter(l => l.itemId !== '');
+    if (key(before) !== key(after)) {
+      body.supplies = suppliesBody(editFor.supplies);
+      lines.push(`Insumos: ${suppliesText(before, invItems.length ? invItems : (t.supplies || []).map(s => ({ id: s.itemId, name: s.item.name })))} → ${suppliesText(after, invItems)}`);
+    }
     return { body, lines };
   })();
 
   const editValid = editFor && editFor.name.trim() !== '' && !isNaN(parseFloat(editFor.price)) && parseFloat(editFor.price) >= 0
-    && (editFor.value === '' || previewDate(editFor.value, editFor.unit));
+    && (editFor.value === '' || previewDate(editFor.value, editFor.unit))
+    && suppliesValid(editFor.supplies);
 
   const doEdit = async (reason) => {
     await api.put(`/treatments/${editFor.t.id}`, { ...editDiff.body, reason });
@@ -237,6 +252,11 @@ export default function Treatments() {
                   onChange={(v, u) => setForm({ ...form, followUpValue: v, followUpUnit: u })} />
               </div>
               <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Insumos que gasta (opcional)</label>
+                <SuppliesEditor value={form.supplies} items={invItems}
+                  onChange={(supplies) => setForm({ ...form, supplies })} />
+              </div>
+              <div className="md:col-span-2">
                 <button type="submit" disabled={saving}
                   className="bg-dental-600 text-white px-6 py-2 rounded-lg hover:bg-dental-700 disabled:opacity-50">
                   {saving ? 'Guardando...' : '+ Agregar tratamiento'}
@@ -255,13 +275,14 @@ export default function Treatments() {
                   <th className="pb-2">Tratamiento</th>
                   <th className="pb-2">Precio</th>
                   <th className="pb-2">Seguimiento</th>
+                  <th className="pb-2">Insumos</th>
                   <th className="pb-2">Estado</th>
                   <th className="pb-2"></th>
                 </tr>
               </thead>
               <tbody>
                 {shown.length === 0 ? (
-                  <tr><td colSpan={5} className="text-center text-gray-400 py-6">
+                  <tr><td colSpan={6} className="text-center text-gray-400 py-6">
                     {term ? 'Ningún tratamiento coincide.' : 'Aún no hay tratamientos.'}
                   </td></tr>
                 ) : shown.map(t => (
@@ -269,6 +290,9 @@ export default function Treatments() {
                     <td className="py-2 font-medium">{t.name}</td>
                     <td className="py-2">Q {t.price.toFixed(2)}</td>
                     <td className="py-2">{followUpText(t)}</td>
+                    <td className="py-2 text-gray-600">
+                      {(t.supplies || []).length === 0 ? '-' : t.supplies.map(s => `${s.item.name} x${s.quantity}`).join(', ')}
+                    </td>
                     <td className="py-2">{t.active ? 'Activo' : 'Oculto'}</td>
                     <td className="py-2 text-right space-x-3 whitespace-nowrap">
                       {canEdit && (
@@ -352,6 +376,11 @@ export default function Treatments() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Seguimiento cada</label>
               <IntervalPicker value={editFor.value} unit={editFor.unit}
                 onChange={(v, u) => setEditFor({ ...editFor, value: v, unit: u })} />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Insumos que gasta</label>
+              <SuppliesEditor value={editFor.supplies} items={invItems}
+                onChange={(supplies) => setEditFor({ ...editFor, supplies })} />
             </div>
           </div>
           <div className={`text-sm mt-3 rounded-lg p-3 ${editDiff.lines.length ? 'bg-dental-50 text-dental-700' : 'bg-gray-50 text-gray-500'}`}>

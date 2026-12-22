@@ -224,6 +224,49 @@ async function setDelivered(req, res, item, done) {
   }
 }
 
+// Marca un tratamiento como realizado (o lo desmarca) y mueve los insumos que gasta.
+// Realizado: descuenta del inventario (cantidad del tratamiento x veces de la linea). Nunca deja existencias negativas:
+// si falta, descuenta lo que haya y avisa. Se guarda lo descontado de verdad para devolver exactamente eso al desmarcar.
+// Devuelve la lista de avisos: [{ name, unit, needed, used }].
+async function setPerformed(item, done, user) {
+  const label = `Presupuesto #${item.quoteId}`;
+  return prisma.$transaction(async (tx) => {
+    const claim = await tx.quoteItem.updateMany({ where: { id: item.id, done: !done }, data: { done } });
+    if (claim.count === 0) return []; // ya estaba asi: nada que mover
+
+    const warnings = [];
+    if (done) {
+      const supplies = await tx.treatmentSupply.findMany({ where: { treatmentId: item.treatmentId }, include: { item: true } });
+      for (const s of supplies) {
+        const needed = s.quantity * item.quantity;
+        const cur = await tx.inventoryItem.findUnique({ where: { id: s.itemId }, select: { stock: true } });
+        let take = Math.min(cur.stock, needed);
+        if (take > 0) {
+          const dec = await tx.inventoryItem.updateMany({ where: { id: s.itemId, stock: { gte: take } }, data: { stock: { decrement: take } } });
+          if (dec.count === 0) take = 0;
+        }
+        if (take > 0) {
+          await tx.stockMovement.create({
+            data: { itemId: s.itemId, type: 'OUT', quantity: take, source: 'USAGE', notes: `Uso en tratamiento \u00b7 ${label}`, userId: user.id }
+          });
+          await tx.quoteItemUsage.create({ data: { quoteItemId: item.id, itemId: s.itemId, quantity: take } });
+        }
+        if (take < needed) warnings.push({ name: s.item.name, unit: s.item.unit, needed, used: take });
+      }
+    } else {
+      const usages = await tx.quoteItemUsage.findMany({ where: { quoteItemId: item.id } });
+      for (const u of usages) {
+        await tx.inventoryItem.update({ where: { id: u.itemId }, data: { stock: { increment: u.quantity } } });
+        await tx.stockMovement.create({
+          data: { itemId: u.itemId, type: 'IN', quantity: u.quantity, source: 'USAGE_RETURN', notes: `Devoluci\u00f3n de uso \u00b7 ${label}`, userId: user.id }
+        });
+      }
+      await tx.quoteItemUsage.deleteMany({ where: { quoteItemId: item.id } });
+    }
+    return warnings;
+  });
+}
+
 // PUT /api/quotes/items/:itemId/done  { done }
 // Tratamiento: marca "realizado" y crea el seguimiento. Producto: marca "entregado" y descuenta inventario.
 router.put('/items/:itemId/done', auth, async (req, res) => {
@@ -235,7 +278,7 @@ router.put('/items/:itemId/done', auth, async (req, res) => {
 
     if (item.inventoryItemId) return await setDelivered(req, res, item, done);
 
-    await prisma.quoteItem.update({ where: { id }, data: { done } });
+    const supplyWarnings = await setPerformed(item, done, req.user);
 
     // Crea (o cancela) el seguimiento de este tratamiento. Si falla, el tratamiento queda marcado igual.
     let followUp = null;
@@ -244,7 +287,7 @@ router.put('/items/:itemId/done', auth, async (req, res) => {
     } catch (e) {
       console.error('No se pudo crear el seguimiento:', e.message);
     }
-    res.json({ ...item, done, followUp });
+    res.json({ ...item, done, followUp, supplyWarnings });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
